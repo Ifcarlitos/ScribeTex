@@ -15,10 +15,14 @@ export type DocumentSettings = {
   pageNumbers: boolean;
   numberedHeadings: boolean;
   toc: boolean;
+  header: string;
+  footer: string;
 };
+/** Longer lines would not fit in the margin of an A4 page. */
+export const maxRunningText = 80;
 
 export const defaultSettings: DocumentSettings = {
-  margin: 25, paper: 'a4', landscape: false, lineSpacing: 1, pageNumbers: true, numberedHeadings: false, toc: false,
+  margin: 25, paper: 'a4', landscape: false, lineSpacing: 1, pageNumbers: true, numberedHeadings: false, toc: false, header: '', footer: '',
 };
 
 export const untitled = 'Documento sin título';
@@ -28,6 +32,7 @@ export type ScribeDocument = { title: string; settings: DocumentSettings; conten
 export function normalizeSettings(value: unknown): DocumentSettings {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const flag = (key: 'landscape' | 'pageNumbers' | 'numberedHeadings' | 'toc') => typeof raw[key] === 'boolean' ? raw[key] as boolean : defaultSettings[key];
+  const line = (key: 'header' | 'footer') => typeof raw[key] === 'string' ? (raw[key] as string).replace(/\s+/g, ' ').slice(0, maxRunningText) : '';
   return {
     margin: (margins as readonly unknown[]).includes(raw.margin) ? raw.margin as number : defaultSettings.margin,
     paper: raw.paper === 'letter' ? 'letter' : 'a4',
@@ -36,6 +41,8 @@ export function normalizeSettings(value: unknown): DocumentSettings {
     pageNumbers: flag('pageNumbers'),
     numberedHeadings: flag('numberedHeadings'),
     toc: flag('toc'),
+    header: line('header'),
+    footer: line('footer'),
   };
 }
 

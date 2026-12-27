@@ -1,5 +1,6 @@
 import { Extension, mergeAttributes, Node, type Editor } from '@tiptap/react';
 import type { Node as DocumentNode } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
 import { TableKit } from '@tiptap/extension-table';
@@ -50,12 +51,44 @@ const DocumentImage = Image.extend({
         parseHTML: element => element.getAttribute('data-align'),
         renderHTML: attributes => attributes.align ? { 'data-align': attributes.align } : {},
       },
+      caption: { default: null, rendered: false, parseHTML: element => element.getAttribute('data-caption') },
     };
+  },
+  parseHTML() {
+    return [
+      { tag: 'figure[data-caption]', getAttrs: element => { const image = element.querySelector('img'); return image?.getAttribute('src') ? { src: image.getAttribute('src'), alt: image.getAttribute('alt') } : false; } },
+      { tag: 'img[src]' },
+    ];
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const { src, alt, title, ...frame } = HTMLAttributes;
+    if (!node.attrs.caption) return ['img', HTMLAttributes];
+    return ['figure', { ...frame, 'data-caption': node.attrs.caption }, ['img', { src, alt, title }], ['figcaption', {}, node.attrs.caption]];
   },
   addInputRules() { return []; },
 });
 
-export function createExtensions(editMath: (node: DocumentNode, position: number) => void) {
+type EditNode = (node: DocumentNode, position: number) => void;
+
+/** The number comes from a CSS counter, so it always follows the order of the text. */
+const createFootnote = (edit: EditNode) => Node.create({
+  name: 'footnote',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  addAttributes() {
+    return { text: { default: '', parseHTML: element => element.getAttribute('data-footnote') ?? '', renderHTML: attributes => ({ 'data-footnote': attributes.text, title: attributes.text }) } };
+  },
+  // Before the superscript mark, which also reads <sup>.
+  parseHTML() { return [{ tag: 'sup[data-footnote]', priority: 100 }]; },
+  renderHTML({ HTMLAttributes }) { return ['sup', mergeAttributes(HTMLAttributes, { class: 'footnote' })]; },
+  addProseMirrorPlugins() {
+    const { name } = this;
+    return [new Plugin({ props: { handleClickOn: (_view, _pos, node, nodePos, _event, direct) => { if (!direct || node.type.name !== name) return false; edit(node, nodePos); return true; } } })];
+  },
+});
+
+export function createExtensions(editMath: EditNode, editFootnote: EditNode) {
   return [
     StarterKit.configure({
       link: {
@@ -68,7 +101,7 @@ export function createExtensions(editMath: (node: DocumentNode, position: number
     TableKit.configure({ table: { resizable: true } }),
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
     TextStyleKit.configure({ backgroundColor: false, lineHeight: false }),
-    Superscript, Subscript, PageBreak, Search, MathMetadata,
+    Superscript, Subscript, createFootnote(editFootnote), PageBreak, Search, MathMetadata,
     Mathematics.configure({ inlineOptions: { onClick: editMath }, blockOptions: { onClick: editMath }, katexOptions: { throwOnError: false, trust: false, maxExpand: 200, maxSize: 20 } }),
   ];
 }

@@ -2,12 +2,12 @@ import { type Editor, useEditorState } from '@tiptap/react';
 import { NodeSelection } from '@tiptap/pm/state';
 import { useState, type ReactNode } from 'react';
 import { insertPageBreak } from '../editor/extensions';
-import { lineSpacings, margins, papers, type DocumentSettings } from '../lib/document';
+import { lineSpacings, margins, maxRunningText, papers, type DocumentSettings } from '../lib/document';
 import { fontCategory, fontPoints } from '../lib/latex';
 
 type Props = {
   editor: Editor; settings: DocumentSettings; onSettings: (change: Partial<DocumentSettings>) => void;
-  onImage: () => void; onMath: () => void; onLink: () => void; onFind: () => void; onSave: () => void; onSaveAs: () => void; onOpen: () => void; onNew: () => void; onPdf: () => void; onTex: () => void;
+  onImage: () => void; onMath: () => void; onLink: () => void; onFind: () => void; onSave: () => void; onSaveAs: () => void; onOpen: () => void; onNew: () => void; onTemplates: () => void; onFootnote: () => void; onPdf: () => void; onTex: () => void;
   busy: boolean; outline: boolean; onOutline: () => void; zoom: number; onZoom: (value: number) => void;
 };
 const tabs = ['Archivo', 'Inicio', 'Insertar', 'Disposición', 'Vista'];
@@ -40,9 +40,9 @@ export function Ribbon(p: Props) {
   const btn = (icon: ReactNode, label: string, action: () => void, active?: boolean, disabled = false, large = false, hint = '') => <button type="button" title={hint ? `${label} (${hint})` : label} aria-label={label} className={`tool ${large ? 'large-tool' : ''}`} aria-pressed={active} disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={action}><span className="tool-icon" aria-hidden="true">{icon}</span>{large && <span>{label}</span>}</button>;
   const group = (label: string, content: ReactNode) => <div className="tool-group" role="group" aria-label={label}><div className="group-content">{content}</div><span aria-hidden="true">{label}</span></div>;
   const check = (label: string, key: 'pageNumbers' | 'numberedHeadings' | 'toc') => <label className="check"><input type="checkbox" checked={settings[key]} onChange={event => p.onSettings({ [key]: event.target.checked })}/>{label}</label>;
-  const updateImage = (attrs: Record<string, unknown>) => {
+  const updateImage = (attrs: Record<string, unknown>, focus = true) => {
     const { selection } = e.state;
-    if (selection instanceof NodeSelection) e.chain().focus().updateAttributes('image', attrs).setNodeSelection(selection.from).run();
+    if (selection instanceof NodeSelection) (focus ? e.chain().focus() : e.chain()).updateAttributes('image', attrs).setNodeSelection(selection.from).run();
   };
   const imageWidth = Number(s.imageAttrs.widthPercent) || 90;
   return <div className="ribbon-shell">
@@ -54,7 +54,7 @@ export function Ribbon(p: Props) {
     }}>{tabs.map(t => <button key={t} role="tab" aria-selected={tab === t} tabIndex={tab === t ? 0 : -1} aria-controls="ribbon-panel" id={`tab-${t}`} onClick={() => setTab(t)}>{t}</button>)}<span className="ribbon-hint">Edición visual · LaTeX al exportar</span></div>
     <div id="ribbon-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="ribbon">
       {tab === 'Archivo' && <>
-        {group('Documento', <>{btn('＋', 'Nuevo', p.onNew, undefined, false, true, 'Ctrl+N')}{btn('▱', 'Abrir', p.onOpen, undefined, false, true, 'Ctrl+O')}{btn('▣', 'Guardar', p.onSave, undefined, false, true, 'Ctrl+S')}{btn('▣…', 'Guardar como', p.onSaveAs, undefined, false, true, 'Ctrl+Mayús+S')}</>)}
+        {group('Documento', <>{btn('＋', 'Nuevo', p.onNew, undefined, false, true, 'Ctrl+N')}{btn('❐', 'Plantillas', p.onTemplates, undefined, false, true)}{btn('▱', 'Abrir', p.onOpen, undefined, false, true, 'Ctrl+O')}{btn('▣', 'Guardar', p.onSave, undefined, false, true, 'Ctrl+S')}{btn('▣…', 'Guardar como', p.onSaveAs, undefined, false, true, 'Ctrl+Mayús+S')}</>)}
         {group('Exportar', <>{btn('PDF', 'Vista previa PDF', p.onPdf, undefined, p.busy, true, 'Ctrl+P')}{btn('TeX', 'Exportar LaTeX', p.onTex, undefined, false, true)}</>)}
       </>}
       {tab === 'Inicio' && <>
@@ -73,11 +73,12 @@ export function Ribbon(p: Props) {
         {group('Tablas', <>{btn('▦', 'Insertar tabla', () => { e.chain().focus().insertTable({ ...tableSize, withHeaderRow: true }).run(); }, undefined, s.table, true)}<div className="table-size">{([['Filas', 'rows', 50], ['Columnas', 'cols', 12]] as const).map(([label, key, max]) => <label key={key}>{label}<input type="number" min="1" max={max} value={tableSize[key]} onChange={event => setTableSize({ ...tableSize, [key]: Math.min(max, Math.max(1, Math.trunc(Number(event.target.value)) || 1)) })}/></label>)}</div></>)}
         {group('Ilustraciones', btn('▧', 'Imagen', p.onImage, undefined, false, true))}
         {group('Símbolos', btn('∑', 'Ecuación', p.onMath, undefined, false, true, 'Alt+='))}
-        {group('Contenido', <>{btn('🔗', 'Enlace', p.onLink, s.link, false, true, 'Ctrl+K')}{btn('―', 'Línea horizontal', () => { e.chain().focus().setHorizontalRule().run(); }, undefined, false, true)}{btn('⤓', 'Salto de página', () => { insertPageBreak(e); }, undefined, s.table, true, 'Ctrl+Intro')}</>)}
+        {group('Contenido', <>{btn('🔗', 'Enlace', p.onLink, s.link, false, true, 'Ctrl+K')}{btn('ab¹', 'Nota al pie', p.onFootnote, undefined, false, true)}{btn('―', 'Línea horizontal', () => { e.chain().focus().setHorizontalRule().run(); }, undefined, false, true)}{btn('⤓', 'Salto de página', () => { insertPageBreak(e); }, undefined, s.table, true, 'Ctrl+Intro')}</>)}
       </>}
       {tab === 'Disposición' && <>
         {group('Página', <div className="layout-fields"><label>Tamaño<select value={settings.paper} onChange={event => p.onSettings({ paper: event.target.value as DocumentSettings['paper'] })}>{Object.entries(papers).map(([id, paper]) => <option key={id} value={id}>{paper.label} · {paper.width} × {paper.height} mm</option>)}</select></label><label>Orientación<select value={settings.landscape ? 'landscape' : 'portrait'} onChange={event => p.onSettings({ landscape: event.target.value === 'landscape' })}><option value="portrait">Vertical</option><option value="landscape">Horizontal</option></select></label></div>)}
         {group('Espaciado', <div className="layout-fields"><label>Márgenes<select value={settings.margin} onChange={event => p.onSettings({ margin: Number(event.target.value) })}>{margins.map(value => <option key={value} value={value}>{marginLabels[value]} · {value} mm</option>)}</select></label><label>Interlineado<select value={settings.lineSpacing} onChange={event => p.onSettings({ lineSpacing: Number(event.target.value) })}>{lineSpacings.map(value => <option key={value} value={value}>{value.toLocaleString('es')}</option>)}</select></label></div>)}
+        {group('Encabezado y pie', <div className="layout-fields">{([['Encabezado', 'header'], ['Pie', 'footer']] as const).map(([label, key]) => <label key={key}>{label}<input value={settings[key]} maxLength={maxRunningText} placeholder="Sin texto" onChange={event => p.onSettings({ [key]: event.target.value })}/></label>)}</div>)}
         {group('Opciones del documento', <div className="layout-checks">{check('Números de página', 'pageNumbers')}{check('Numerar títulos', 'numberedHeadings')}{check('Índice al principio', 'toc')}</div>)}
       </>}
       {tab === 'Vista' && <>
@@ -85,7 +86,7 @@ export function Ribbon(p: Props) {
         {group('Zoom', <div className="layout-setting"><label htmlFor="ribbon-zoom">{p.zoom}%</label><input id="ribbon-zoom" aria-label="Zoom" type="range" min="50" max="200" step="10" value={p.zoom} onChange={event => p.onZoom(Number(event.target.value))}/></div>)}
         {group('Documento final', btn('PDF', 'Vista previa PDF', p.onPdf, undefined, p.busy, true, 'Ctrl+P'))}
       </>}
-      {s.image && group('Imagen', <div><div className="control-row"><label className="image-width">Ancho<input aria-label="Ancho de la imagen" type="range" min="5" max="100" step="5" value={imageWidth} onChange={event => updateImage({ widthPercent: Number(event.target.value) })}/>{imageWidth}%</label></div><div className="control-row">{(['left', 'center', 'right'] as const).map(a => <span key={a}>{btn(<AlignIcon align={a}/>, `Imagen: ${alignLabels[a].toLowerCase()}`, () => updateImage({ align: a }), (s.imageAttrs.align || 'left') === a)}</span>)}{btn('×', 'Eliminar imagen', () => { e.chain().focus().deleteSelection().run(); })}</div></div>)}
+      {s.image && group('Imagen', <div><div className="control-row"><label className="image-width">Ancho<input aria-label="Ancho de la imagen" type="range" min="5" max="100" step="5" value={imageWidth} onChange={event => updateImage({ widthPercent: Number(event.target.value) })}/>{imageWidth}%</label><label className="image-width">Pie<input className="caption-input" aria-label="Pie de la imagen" placeholder="Sin pie de figura" maxLength={500} value={String(s.imageAttrs.caption ?? '')} onChange={event => updateImage({ caption: event.target.value || null }, false)}/></label></div><div className="control-row">{(['left', 'center', 'right'] as const).map(a => <span key={a}>{btn(<AlignIcon align={a}/>, `Imagen: ${alignLabels[a].toLowerCase()}`, () => updateImage({ align: a }), (s.imageAttrs.align || 'left') === a)}</span>)}{btn('×', 'Eliminar imagen', () => { e.chain().focus().deleteSelection().run(); })}</div></div>)}
       {s.table && group('Herramientas de tabla', <div><div className="control-row">{btn('+↥', 'Añadir fila encima', () => { e.chain().focus().addRowBefore().run(); })}{btn('+↧', 'Añadir fila debajo', () => { e.chain().focus().addRowAfter().run(); })}{btn('+←', 'Añadir columna a la izquierda', () => { e.chain().focus().addColumnBefore().run(); })}{btn('+→', 'Añadir columna a la derecha', () => { e.chain().focus().addColumnAfter().run(); })}{btn('H', 'Fila de encabezado', () => { e.chain().focus().toggleHeaderRow().run(); })}</div>
         <div className="control-row">{btn('−↧', 'Eliminar fila', () => { e.chain().focus().deleteRow().run(); })}{btn('−→', 'Eliminar columna', () => { e.chain().focus().deleteColumn().run(); })}{btn('⊞', 'Combinar celdas', () => { e.chain().focus().mergeCells().run(); }, undefined, !s.merge)}{btn('⊟', 'Dividir celda', () => { e.chain().focus().splitCell().run(); }, undefined, !s.split)}{btn('×', 'Eliminar tabla', () => { e.chain().focus().deleteTable().run(); })}</div></div>)}
     </div>

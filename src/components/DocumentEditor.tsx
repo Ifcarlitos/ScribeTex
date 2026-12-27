@@ -7,7 +7,9 @@ import { Ribbon } from './Ribbon';
 import { MathDialog, type MathTarget } from './MathDialog';
 import { Dialog } from './Dialog';
 import { FindBar } from './FindBar';
+import { FootnoteDialog, type FootnoteTarget } from './FootnoteDialog';
 import { LinkDialog } from './LinkDialog';
+import { TemplateDialog } from './TemplateDialog';
 import { createExtensions, removeRemoteImages } from '../editor/extensions';
 import { defaultSettings, pageSize, parseDocument, safeFileName, serializeDocument, untitled, type DocumentSettings, type ScribeDocument } from '../lib/document';
 import { loadDraft, saveDraft } from '../lib/draft';
@@ -19,7 +21,7 @@ import * as platform from '../lib/platform';
 const PdfPreview = lazy(() => import('./PdfPreview'));
 const emptyDocument: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] };
 type Failure = { title: string; message: string; details?: string; recovery?: string };
-type Panel = 'math' | 'link' | null;
+type Panel = 'math' | 'link' | 'footnote' | 'templates' | null;
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const nameToTitle = (name: string) => name.replace(/\.(scribetex|json)$/i, '') || untitled;
@@ -38,6 +40,7 @@ export function DocumentEditor() {
   const [finding, setFinding] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [mathTarget, setMathTarget] = useState<MathTarget | undefined>();
+  const [footnote, setFootnote] = useState<FootnoteTarget | undefined>();
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
   const [pdf, setPdf] = useState<{ data: Uint8Array<ArrayBuffer>; warnings: string[] } | null>(null);
@@ -55,8 +58,11 @@ export function DocumentEditor() {
   };
   const newMath = () => { setMathTarget(undefined); setPanel('math'); };
 
+  const editFootnote = (node: DocumentNode, pos: number) => { setFootnote({ pos, text: node.attrs.text }); setPanel('footnote'); };
+  const newFootnote = () => { setFootnote(undefined); setPanel('footnote'); };
+
   const editor = useEditor({
-    extensions: createExtensions(editMath),
+    extensions: createExtensions(editMath, editFootnote),
     content: emptyDocument,
     onUpdate: () => { if (!loading.current) setModified(true); },
     editorProps: {
@@ -84,6 +90,7 @@ export function DocumentEditor() {
       handleKeyDown: (view, event) => {
         const { selection } = view.state;
         if (selection instanceof NodeSelection && ['inlineMath', 'blockMath'].includes(selection.node.type.name) && (event.key === 'Enter' || (event.altKey && event.key === '='))) { event.preventDefault(); editMath(selection.node, selection.from); return true; }
+        if (selection instanceof NodeSelection && selection.node.type.name === 'footnote' && event.key === 'Enter') { event.preventDefault(); editFootnote(selection.node, selection.from); return true; }
         if (event.altKey && event.key === '=') { event.preventDefault(); newMath(); return true; }
         return false;
       },
@@ -172,8 +179,8 @@ export function DocumentEditor() {
     finally { saving.current = false; }
   }
   const guard = (run: () => void) => { if (modified) setPending({ run }); else run(); };
-  const create = () => guard(() => {
-    load({ title: untitled, settings: defaultSettings, content: emptyDocument });
+  const create = (template: ScribeDocument = { title: untitled, settings: defaultSettings, content: emptyDocument }) => guard(() => {
+    load(template);
     setModified(false); void platform.closeDocument();
     setMessage('Documento nuevo.'); editor?.view.focus();
   });
@@ -247,7 +254,7 @@ export function DocumentEditor() {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
-      const actions: Record<string, () => void> = { s: () => void save(event.shiftKey), o: open, n: create, p: () => void preview(), f: () => setFinding(true), h: () => setFinding(true), k: () => setPanel('link') };
+      const actions: Record<string, () => void> = { s: () => void save(event.shiftKey), o: open, n: () => create(), p: () => void preview(), f: () => setFinding(true), h: () => setFinding(true), k: () => setPanel('link') };
       if (!actions[key] || (event.shiftKey && key !== 's')) return;
       event.preventDefault();
       if (!modal && ready) actions[key]();
@@ -264,18 +271,20 @@ export function DocumentEditor() {
       <input aria-label="Nombre del documento" value={title} onChange={event => { setTitle(event.target.value); setModified(true); }}/><span className="save-state">{modified ? 'Sin guardar' : ''}</span><span className="app-name">ScribeTex</span>
       {busy && <button className="cancel-button" onClick={() => void platform.cancelPdf()}>Cancelar</button>}
       <button className="pdf-button" onClick={() => void preview()} disabled={busy}>{busy ? 'Generando…' : 'Vista previa PDF'}</button></header>
-    {editor && <Ribbon editor={editor} settings={settings} onSettings={changeSettings} onImage={() => imageInput.current?.click()} onMath={newMath} onLink={() => setPanel('link')} onFind={() => setFinding(true)} onSave={() => void save()} onSaveAs={() => void save(true)} onOpen={open} onNew={create} onPdf={() => void preview()} onTex={() => void exportTex()} busy={busy} outline={outline} onOutline={() => setOutline(!outline)} zoom={zoom} onZoom={setZoom}/>}
+    {editor && <Ribbon editor={editor} settings={settings} onSettings={changeSettings} onImage={() => imageInput.current?.click()} onMath={newMath} onLink={() => setPanel('link')} onFind={() => setFinding(true)} onSave={() => void save()} onSaveAs={() => void save(true)} onOpen={open} onNew={() => create()} onTemplates={() => setPanel('templates')} onFootnote={newFootnote} onPdf={() => void preview()} onTex={() => void exportTex()} busy={busy} outline={outline} onOutline={() => setOutline(!outline)} zoom={zoom} onZoom={setZoom}/>}
     <input ref={imageInput} hidden multiple type="file" accept={imageTypes.join(',')} onChange={event => { const files = pictures(event.target.files); event.target.value = ''; if (files.length) void insertImages(files); }}/>
     {finding && editor && <FindBar editor={editor} onMessage={setMessage} onClose={() => { setFinding(false); editor.view.focus(); }}/>}
     <div className="workspace">
       {outline && <aside className="navigation"><h2>Navegación</h2><p>Títulos del documento</p>{state?.headings.length ? state.headings.map(h => <button key={h.pos} style={{ paddingLeft: h.level * 10 }} onClick={() => editor?.chain().focus().setTextSelection(h.pos + 1).scrollIntoView().run()}>{h.text || 'Sin título'}</button>) : <p>Aplica un estilo de título para verlo aquí.</p>}</aside>}
       <main className="document-canvas"><div className="page-stage" style={{ zoom: zoom / 100, width: `${page.width}mm` } as CSSProperties}>
         <div className="ruler" aria-hidden="true">{Array.from({ length: Math.floor(page.width / 10) + 1 }, (_, i) => <span key={i} style={{ left: `${i * 10}mm` }}>{i || ''}</span>)}</div>
-        <div className={`paper ${settings.numberedHeadings ? 'numbered' : ''}`} style={paperStyle}>{settings.toc && <div className="toc-note">Índice · se genera al crear el PDF, en su propia página</div>}<EditorContent editor={editor}/></div>
+        <div data-header={settings.header || undefined} data-footer={settings.footer || undefined} className={`paper ${settings.numberedHeadings ? 'numbered' : ''}`} style={paperStyle}>{settings.toc && <div className="toc-note">Índice · se genera al crear el PDF, en su propia página</div>}<EditorContent editor={editor}/></div>
       </div></main>
     </div>
     <footer className="statusbar"><span role="status" title={progress || message}>{progress || message}</span><span>{state?.words ?? 0} palabras</span><span className="status-spacer"/><button onClick={() => setOutline(!outline)} aria-pressed={outline}>☷ Navegación</button><label>Zoom <input aria-label="Zoom del documento" type="range" min="50" max="200" step="10" value={zoom} onChange={event => setZoom(Number(event.target.value))}/></label><span>{zoom}%</span></footer>
     {panel === 'math' && editor && <MathDialog editor={editor} target={mathTarget} onClose={() => { setPanel(null); editor.view.focus(); }}/>}
+    {panel === 'footnote' && editor && <FootnoteDialog editor={editor} target={footnote} onClose={() => { setPanel(null); editor.view.focus(); }}/>}
+    {panel === 'templates' && <TemplateDialog onClose={() => { setPanel(null); editor?.view.focus(); }} onChoose={template => { setPanel(null); create(template); }}/>}
     {panel === 'link' && editor && <LinkDialog editor={editor} onClose={() => { setPanel(null); editor.view.focus(); }}/>}
     {pdf && <Suspense fallback={<div className="modal-backdrop"><p>Cargando visor PDF…</p></div>}><PdfPreview data={pdf.data} warnings={pdf.warnings} onSave={() => void savePdf()} onClose={() => setPdf(null)}/></Suspense>}
     {pending && <Dialog label="Cambios sin guardar" onClose={() => setPending(null)}><header><h2>¿Guardar los cambios?</h2></header><div className="dialog-body"><p>«{title || untitled}» tiene cambios que no están guardados en un archivo.</p></div>

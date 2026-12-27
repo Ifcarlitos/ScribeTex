@@ -53,7 +53,8 @@ Los tamaños son aproximados para la versión 0.2.0. Cada entrega incluye un arc
 - Modo LaTeX matemático para expresiones anidadas y edición posterior al pulsar una fórmula.
 - Fórmulas dentro del texto o en una línea aparte; atajos `Alt+=` y `Ctrl/⌘+Enter`.
 - Hoja A4 o Carta, orientación, márgenes, interlineado, saltos y números de página.
-- Títulos numerados e índice automáticos.
+- Títulos numerados, índice, notas al pie, pies de figura, encabezado y pie de página.
+- Plantillas de informe, carta, apuntes y acta de reunión.
 - Guardado y apertura del formato editable `.scribetex`, con aviso de cambios sin guardar y recuperación local del borrador.
 - Generación de PDF con el motor incluido y previsualización dentro de la aplicación.
 - Exportación `.tex`, o `.zip` con las imágenes incluidas.

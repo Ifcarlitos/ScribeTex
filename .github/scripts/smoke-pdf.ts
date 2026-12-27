@@ -28,10 +28,11 @@ const project = toLatexProject({ type: 'doc', content: [
   { type: 'bulletList', content: [{ type: 'listItem', content: [paragraph('[x] Lista con corchetes')] }] },
   { type: 'paragraph', content: [{ type: 'text', text: 'Enlace', marks: [{ type: 'link', attrs: { href: 'https://example.com/a_b?x=1&y=2' } }] }, text(' y H'), { type: 'text', text: '2', marks: [{ type: 'subscript' }] }, text('O')] },
   { type: 'codeBlock', content: [text('if x:\n    return "y"')] },
+  { type: 'paragraph', content: [text('Con nota'), { type: 'footnote', attrs: { text: 'Texto de la nota: 50% y α.' } }] },
   { type: 'pageBreak' },
   { type: 'heading', attrs: { level: 2, textAlign: 'center' }, content: [text('Segunda página')] },
-  { type: 'image', attrs: { src: `data:image/png;base64,${image.toString('base64')}` } },
-] }, { title: 'Prueba de ScribeTex', toc: true, numberedHeadings: true });
+  { type: 'image', attrs: { src: `data:image/png;base64,${image.toString('base64')}`, widthPercent: 20, align: 'center', caption: 'Icono de ScribeTex' } },
+] }, { title: 'Prueba de ScribeTex', toc: true, numberedHeadings: true, header: 'Prueba', footer: 'ScribeTex & Tectonic' });
 await writeFile(path.join(output, 'sample.tex'), project.latex);
 for (const asset of project.assets) await writeFile(path.join(output, asset.name), Buffer.from(asset.data, 'base64'));
 const engine = path.resolve(`src-tauri/engines/tectonic${process.platform === 'win32' ? '.exe' : ''}`);

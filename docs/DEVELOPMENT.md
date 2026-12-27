@@ -58,10 +58,13 @@ También puedes usar un Tectonic o `pdflatex` existente en el PATH para desarrol
 ```sh
 npm test
 npm run build
+npm run test:ui
 npx tsx .github/scripts/smoke-pdf.ts
 cargo test --release --manifest-path src-tauri/Cargo.toml -- --include-ignored
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 ```
+
+`npm run test:ui` recorre la interfaz ya compilada en Chromium con un backend simulado. La primera vez instala el navegador con `npx playwright install chromium`.
 
 La prueba PDF genera `src-tauri/target/pdf-smoke/sample.pdf` usando el serializador real. La prueba Rust utiliza ese documento y sus imágenes y guarda `backend.pdf` junto a él. La primera conversión descarga recursos y puede tardar varios minutos. Para reutilizar la caché de la prueba al ejecutar Rust:
 
@@ -108,6 +111,7 @@ Después de publicar, actualiza los enlaces de descarga del README. Los errores 
 src/components/       Editor, cinta, ecuaciones y visor PDF
 src/editor/           Extensiones de Tiptap y búsqueda
 src/lib/              Serializador LaTeX, documentos, imágenes, borrador y pruebas
+tests/                Pruebas de interfaz
 src-tauri/src/         Aplicación nativa, archivos y compilador PDF
 src-tauri/icons/       Identidad visual propia
 .github/scripts/      Motor verificado y documento de prueba
