@@ -10,6 +10,8 @@ The original ScribeTex code is distributed under the MIT license in `LICENSE`. D
 | Tiptap editor and included extensions | MIT | https://github.com/ueberdosis/tiptap |
 | ProseMirror packages | MIT | https://github.com/ProseMirror |
 | Tauri and its JavaScript API | MIT OR Apache-2.0 | https://github.com/tauri-apps/tauri |
+| Tauri dialog plugin | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
+| base64 (Rust) | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
 | Tectonic 0.17.0 | MIT for Tectonic; derived components have additional licenses | https://github.com/tectonic-typesetting/tectonic |
 | KaTeX | MIT | https://github.com/KaTeX/KaTeX |
 | PDF.js | Apache-2.0 | https://github.com/mozilla/pdf.js |
