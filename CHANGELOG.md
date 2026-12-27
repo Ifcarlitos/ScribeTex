@@ -18,6 +18,9 @@
 - Diálogos nativos para abrir, guardar, guardar como y exportar; aviso de cambios sin guardar, también al cerrar la ventana.
 - Tamaño A4 o Carta, orientación, interlineado, números de página, títulos numerados e índice.
 - Buscar y reemplazar, enlaces, superíndice, subíndice, citas, bloques de código, Título 3 y saltos de página.
+- Notas al pie numeradas, también dentro de tablas.
+- Pies de figura numerados, y texto de encabezado y pie de página.
+- Plantillas de informe, carta, apuntes y acta de reunión.
 - Ancho y alineación de imágenes; pegar y arrastrar imágenes; conversión de WebP, GIF, BMP y AVIF, y reducción de las muy grandes.
 - Tablas de cualquier tamaño, columnas ajustables y celdas combinadas, también en el PDF.
 - Exportación del proyecto LaTeX con sus imágenes en un archivo ZIP.

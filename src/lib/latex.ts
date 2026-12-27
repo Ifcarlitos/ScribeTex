@@ -26,7 +26,7 @@ const subscripts = '₀₁₂₃₄₅₆₇₈₉';
 
 export type Asset = { name: string; /** Base64 without the data: prefix. */ data: string };
 export type LatexProject = { latex: string; assets: Asset[]; warnings: string[] };
-type Context = { assets: Map<string, Asset>; warnings: Set<string>; missing: Set<string>; settings: DocumentSettings; inTable: boolean; centered: boolean };
+type Context = { assets: Map<string, Asset>; warnings: Set<string>; missing: Set<string>; settings: DocumentSettings; inTable: boolean; centered: boolean; /** Notes waiting for the end of the current table. */ footnotes: string[] | null };
 
 function renderText(source: string, context: Context, code = false): string {
   const text = Array.from(source.normalize('NFC'), char => {
@@ -120,7 +120,7 @@ function headingLabel(node: JSONContent, context: Context): string {
   return (node.content ?? []).map(child => {
     if (child.type === 'text') return renderText(child.text ?? '', context);
     if (child.type === 'inlineMath') return `\\texorpdfstring{${render(child, context)}}{${renderText(String(child.attrs?.latex ?? '').replace(/[\\{}]/g, ''), context)}}`;
-    return ' ';
+    return child.type === 'footnote' ? '' : ' ';
   }).join('').trim();
 }
 
@@ -160,7 +160,8 @@ function renderTable(node: JSONContent, context: Context): string {
   const widthOf = (ratio: number) => `\\dimexpr ${ratio.toFixed(4)}\\linewidth-2\\tabcolsep-2\\arrayrulewidth\\relax`;
   const column = (ratio: number) => `>{\\raggedright\\arraybackslash}p{${widthOf(ratio)}}|`;
 
-  const inner = { ...context, inTable: true };
+  const notes: string[] = [];
+  const inner = { ...context, inTable: true, footnotes: notes };
   const isHeader = (slot: Slot) => slot.cell?.type === 'tableHeader';
   let headerRows = 0;
   while (headerRows < rows.length && grid[headerRows].every(slot => isHeader(slot) && slot.rowspan === 1)) headerRows++;
@@ -202,7 +203,9 @@ function renderTable(node: JSONContent, context: Context): string {
     const head = headerRows < rows.length && r === headerRows - 1 ? '\\endhead\n' : '';
     return `${cells.join(' & ')} ${end}\n${rule}\n${head}`;
   }).join('');
-  return `\\begin{longtable}{|${ratios.map(column).join('')}}\n\\hline\n${body}\\end{longtable}\n`;
+  // Merged and repeated cells swallow \footnote, so the notes are written after the table.
+  const after = notes.length ? `\\addtocounter{footnote}{-${notes.length}}\n${notes.map(note => `\\stepcounter{footnote}\\footnotetext{${note}}\n`).join('')}` : '';
+  return `\\begin{longtable}{|${ratios.map(column).join('')}}\n\\hline\n${body}\\end{longtable}\n${after}`;
 }
 
 function render(node: JSONContent, context: Context): string {
@@ -262,7 +265,18 @@ function render(node: JSONContent, context: Context): string {
       }
       const width = Math.min(100, Math.max(5, Number(node.attrs?.widthPercent) || 90)) / 100;
       const align = alignments[node.attrs?.align] ?? 'raggedright';
-      return `{\\${align}\\includegraphics[width=${width}\\linewidth,height=0.9\\textheight,keepaspectratio]{${asset.name}}\\par}\n\n`;
+      const caption = renderText(String(node.attrs?.caption ?? '').trim(), context);
+      const picture = `\\includegraphics[width=${width}\\linewidth,height=${caption ? 0.8 : 0.9}\\textheight,keepaspectratio]{${asset.name}}`;
+      if (!caption) return `{\\${align}${picture}\\par}\n\n`;
+      // The box keeps the caption on the same page as its picture.
+      return `{\\captionsetup{justification=${align},singlelinecheck=false}\\noindent\\begin{minipage}{\\linewidth}\\${align}${picture}\\par\\captionof{figure}{${caption}}\\end{minipage}\\par}\n\n`;
+    }
+    case 'footnote': {
+      const note = renderText(String(node.attrs?.text ?? '').replace(/\s+/g, ' ').trim(), context);
+      if (!note) return '';
+      if (!context.footnotes) return `\\footnote{${note}}`;
+      context.footnotes.push(note);
+      return '\\footnotemark{}';
     }
     case 'inlineMath': case 'blockMath': {
       let latex: string;
@@ -274,7 +288,13 @@ function render(node: JSONContent, context: Context): string {
   }
 }
 
-function preamble(settings: DocumentSettings, title: string): string {
+function pageStyle(settings: DocumentSettings, header: string, footer: string): string {
+  if (!header && !footer) return `\\pagestyle{${settings.pageNumbers ? 'plain' : 'empty'}}`;
+  const number = settings.pageNumbers ? `\\fancyfoot[${footer ? 'R' : 'C'}]{\\thepage}` : '';
+  return `\\usepackage{fancyhdr}\n\\pagestyle{fancy}\n\\fancyhf{}\n\\renewcommand{\\headrulewidth}{0pt}\n\\fancyhead[C]{${header}}\n\\fancyfoot[${settings.pageNumbers ? 'L' : 'C'}]{${footer}}${number}`;
+}
+
+function preamble(settings: DocumentSettings, title: string, header: string, footer: string): string {
   return `\\documentclass[12pt,${papers[settings.paper].option}]{article}
 \\usepackage{iftex}
 % Tectonic, XeTeX and LuaTeX read Unicode directly; legacy encodings would corrupt characters such as ¿.
@@ -284,11 +304,12 @@ function preamble(settings: DocumentSettings, title: string): string {
 \\fi
 \\usepackage{lmodern}
 \\usepackage[spanish,es-noshorthands,es-nodecimaldot]{babel}
-\\usepackage[margin=${settings.margin}mm${settings.landscape ? ',landscape' : ''}]{geometry}
+\\usepackage[margin=${settings.margin}mm,headheight=15pt,headsep=12pt${settings.landscape ? ',landscape' : ''}]{geometry}
 \\usepackage[normalem]{ulem}
 \\usepackage{array,longtable,multirow}
 \\usepackage{enumitem}
 \\usepackage{graphicx}
+\\usepackage{caption}
 \\usepackage{xcolor}
 \\usepackage{ragged2e}
 \\usepackage{amsmath,amssymb}
@@ -318,17 +339,18 @@ function preamble(settings: DocumentSettings, title: string): string {
 \\setlist[enumerate]{label=\\arabic*.}
 \\renewcommand{\\arraystretch}{1.25}
 \\setstretch{${settings.lineSpacing}}
-\\pagestyle{${settings.pageNumbers ? 'plain' : 'empty'}}
+${pageStyle(settings, header, footer)}
 \\begin{document}
 ${settings.toc ? '\\tableofcontents\n\\newpage\n' : ''}`;
 }
 
 export function toLatexProject(document: JSONContent, options: Partial<DocumentSettings> & { title?: string } = {}): LatexProject {
   const settings = normalizeSettings(options);
-  const context: Context = { assets: new Map(), warnings: new Set(), missing: new Set(), settings, inTable: false, centered: false };
+  const context: Context = { assets: new Map(), warnings: new Set(), missing: new Set(), settings, inTable: false, centered: false, footnotes: null };
   const body = render(document, context);
+  const header = renderText(settings.header, context), footer = renderText(settings.footer, context);
   const title = renderText(options.title ?? '', { ...context, missing: new Set() });
   if (context.missing.size) context.warnings.add(`La fuente del PDF no incluye estos caracteres y se muestran como [?]: ${[...context.missing].slice(0, 20).join(' ')}`);
   // An empty document still needs one page for the engine to produce a PDF.
-  return { latex: `${preamble(settings, title)}${body || '\\mbox{}\n'}\\end{document}\n`, assets: [...context.assets.values()], warnings: [...context.warnings] };
+  return { latex: `${preamble(settings, title, header, footer)}${body || '\\mbox{}\n'}\\end{document}\n`, assets: [...context.assets.values()], warnings: [...context.warnings] };
 }
