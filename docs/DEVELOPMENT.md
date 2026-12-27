@@ -59,7 +59,7 @@ También puedes usar un Tectonic o `pdflatex` existente en el PATH para desarrol
 npm test
 npm run build
 npx tsx .github/scripts/smoke-pdf.ts
-cargo test --release --manifest-path src-tauri/Cargo.toml -- --ignored
+cargo test --release --manifest-path src-tauri/Cargo.toml -- --include-ignored
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 ```
 
@@ -106,8 +106,9 @@ Después de publicar, actualiza los enlaces de descarga del README. Los errores 
 
 ```text
 src/components/       Editor, cinta, ecuaciones y visor PDF
-src/lib/              Serializador LaTeX y pruebas
-src-tauri/src/         Aplicación nativa y compilador PDF
+src/editor/           Extensiones de Tiptap y búsqueda
+src/lib/              Serializador LaTeX, documentos, imágenes, borrador y pruebas
+src-tauri/src/         Aplicación nativa, archivos y compilador PDF
 src-tauri/icons/       Identidad visual propia
 .github/scripts/      Motor verificado y documento de prueba
 .github/workflows/    Compilaciones por plataforma
@@ -115,6 +116,8 @@ docs/                 Documentación y recursos públicos
 ```
 
 ## Seguridad y límites del backend
+
+La interfaz nunca envía rutas de archivo: las elige el usuario en un diálogo nativo y se guardan solo en el backend.
 
 El backend utiliza un directorio temporal distinto por trabajo, argumentos de proceso fijos, el modo no confiable de Tectonic y límites de tiempo/tamaño. No interpola el documento en un comando del shell. Estas medidas no equivalen a un aislamiento completo del sistema operativo.
 

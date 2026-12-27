@@ -16,18 +16,20 @@ Esta lista orienta el desarrollo; no supone fechas de entrega ni compromisos de 
 - [x] Galería de fórmulas, edición posterior y modo LaTeX matemático en 0.2.0.
 - [ ] Pruebas manuales y de interfaz automatizadas en Linux y macOS.
 - [ ] Firma de los instaladores y notarización para macOS.
-- [ ] Mejorar la correspondencia entre la hoja de edición y el PDF.
-- [ ] Diálogos de guardado y gestión de documentos más completos.
+- [x] Mejorar la correspondencia entre la hoja de edición y el PDF.
+- [ ] Mostrar los límites de página en el editor.
+- [x] Diálogos de guardado y gestión de documentos más completos.
 - [ ] Composición visual anidada de fórmulas sin escribir LaTeX.
-- [ ] Exportar proyectos LaTeX completos con sus imágenes.
-- [ ] Mejorar el tamaño y la colocación de imágenes en la exportación.
-- [ ] Tablas con más opciones de diseño.
-- [ ] Cancelación y progreso de las descargas del primer PDF.
+- [x] Exportar proyectos LaTeX completos con sus imágenes.
+- [x] Mejorar el tamaño y la colocación de imágenes en la exportación.
+- [x] Combinar celdas y ajustar columnas de tablas.
+- [ ] Estilos y bordes de tabla.
+- [x] Cancelación y progreso de las descargas del primer PDF.
 - [ ] Distribución opcional con recursos preparados para uso sin conexión.
-- [ ] Mejorar navegación por teclado y accesibilidad de los diálogos.
+- [x] Mejorar navegación por teclado y accesibilidad de los diálogos.
 
 ## Ideas por estudiar
 
-Plantillas, encabezados y pies, bibliografía, índices y una interfaz traducida. La importación DOCX y la colaboración en tiempo real requieren evaluar alcance y compatibilidad antes de incorporarse al plan.
+Plantillas, encabezados y pies, bibliografía, notas al pie y una interfaz traducida. La importación DOCX y la colaboración en tiempo real requieren evaluar alcance y compatibilidad antes de incorporarse al plan.
 
 Puedes proponer prioridades en [Issues](https://github.com/Ifcarlitos/ScribeTex/issues).
