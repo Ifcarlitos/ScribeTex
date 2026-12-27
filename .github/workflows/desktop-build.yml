@@ -61,7 +61,7 @@ jobs:
       - name: Verify native PDF command
         env:
           TECTONIC_CACHE_DIR: ${{ github.workspace }}/src-tauri/target/tectonic-cache
-        run: cargo test --release --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }} -- --ignored
+        run: cargo test --release --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }} -- --include-ignored
       - name: Build native installer
         run: npm run tauri build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config src-tauri/tauri.engine.conf.json
       - name: Retain installers for download

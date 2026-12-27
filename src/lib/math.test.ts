@@ -1,14 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { formulaTemplates, normalizeMath, templateDefaults, validateMath } from './math';
-import { toLatex } from './latex';
+import { toLatexProject } from './latex';
 
 describe('Composición matemática',()=>{
   for(const template of formulaTemplates){
     it(`representa y exporta la plantilla ${template.name}`,()=>{
       const formula=validateMath(template.build(templateDefaults(template)),!!template.block);
       assert.ok(formula.html.includes('katex'));
-      const tex=toLatex({type:'doc',content:[{type:template.block?'blockMath':'inlineMath',attrs:{latex:formula.latex}}]});
+      const tex=toLatexProject({type:'doc',content:[{type:template.block?'blockMath':'inlineMath',attrs:{latex:formula.latex}}]}).latex;
       assert.ok(tex.includes(formula.latex));
       assert.ok(validateMath(template.sample,false).html.includes('katex'));
     });

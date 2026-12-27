@@ -40,18 +40,23 @@ Los tamaños son aproximados para la versión 0.2.0. Cada entrega incluye un arc
 
 ## Funciones disponibles
 
+> Esta lista describe el código de la rama actual. Consulta el [historial de cambios](CHANGELOG.md) para saber qué incluye la versión publicada.
+
 - Cinta con **Archivo, Inicio, Insertar, Disposición y Vista**.
-- Negrita, cursiva, subrayado, tachado, tamaños, colores y familias tipográficas.
-- Títulos, listas, alineación, historial y navegación por encabezados.
-- Tablas con edición de filas y columnas; imágenes locales PNG y JPEG.
+- Negrita, cursiva, subrayado, tachado, superíndice, subíndice, tamaños, colores y familias tipográficas.
+- Títulos, listas, citas, código, enlaces, alineación, historial y navegación por encabezados.
+- Buscar y reemplazar sin distinguir mayúsculas ni acentos.
+- Tablas con columnas ajustables y celdas combinadas.
+- Imágenes insertadas, pegadas o arrastradas, con ancho y alineación; se convierten a PNG o JPEG cuando hace falta.
 - Galería de 20 estructuras: fracciones, raíces, índices, integrales, sumas, productos, límites, derivadas, vectores, matrices, sistemas y funciones por tramos.
 - Editor de matrices de hasta 5 × 5, símbolos matemáticos y previsualización en directo.
 - Modo LaTeX matemático para expresiones anidadas y edición posterior al pulsar una fórmula.
 - Fórmulas dentro del texto o en una línea aparte; atajos `Alt+=` y `Ctrl/⌘+Enter`.
-- Hoja A4, márgenes configurables y zoom.
-- Guardado y apertura del formato editable `.scribetex`, con recuperación local del borrador.
+- Hoja A4 o Carta, orientación, márgenes, interlineado, saltos y números de página.
+- Títulos numerados e índice automáticos.
+- Guardado y apertura del formato editable `.scribetex`, con aviso de cambios sin guardar y recuperación local del borrador.
 - Generación de PDF con el motor incluido y previsualización dentro de la aplicación.
-- Exportación `.tex` para documentos sin imágenes.
+- Exportación `.tex`, o `.zip` con las imágenes incluidas.
 
 ## Primer documento
 
@@ -59,14 +64,14 @@ Los tamaños son aproximados para la versión 0.2.0. Cada entrega incluye un arc
 2. Usa **Inicio** para el formato y **Insertar** para tablas, imágenes o ecuaciones.
 3. Guarda una copia editable desde **Archivo → Guardar** o con `Ctrl+S` (`⌘S` en macOS).
 4. Pulsa **Vista previa PDF** y espera a que termine la conversión.
-5. Usa **Guardar PDF** en la vista previa. La ubicación de descarga depende del sistema.
+5. Usa **Guardar PDF** en la vista previa para elegir dónde guardarlo.
 
 ## Límites actuales
 
 - El editor muestra una hoja continua: los saltos de página y la composición definitivos los decide LaTeX. La vista previa PDF es la referencia del resultado final.
 - El modo LaTeX admite un subconjunto matemático compartido por KaTeX y la exportación con amsmath. No admite documentos completos, paquetes, macros propias ni comandos que lean archivos.
-- No se exportan tablas con celdas combinadas ni contenido no compatible; la aplicación muestra un aviso.
-- La exportación `.tex` individual no empaqueta imágenes; la generación PDF sí las incluye.
+- No se exportan tablas dentro de otras tablas; la aplicación muestra un aviso.
+- La fuente del PDF cubre los alfabetos latinos, el griego y símbolos habituales. Otros caracteres, como los emojis o el chino, aparecen como `[?]` con un aviso.
 - No hay importación o exportación DOCX, colaboración en tiempo real, comentarios ni control de cambios.
 - El autoguardado local no sustituye una copia del archivo `.scribetex`.
 
