@@ -94,4 +94,15 @@ describe('Exportación LaTeX', () => {
     assert.equal(project.assets.length, 1);
     assert.ok(project.latex.includes('\\centering\\includegraphics[width=0.4\\linewidth'));
   });
+  it('exporta notas al pie, también desde tablas', () => {
+    const note = (value: string) => ({ type: 'footnote', attrs: { text: value } });
+    assert.equal(body({ type: 'paragraph', content: [text('a'), note('50%\n más')] }), 'a\\footnote{50\\% más}');
+    const tex = body({ type: 'table', content: [row({ type: 'tableCell', content: [{ type: 'paragraph', content: [note('x'), note('y')] }] })] });
+    assert.ok(tex.endsWith('\\addtocounter{footnote}{-2}\n\\stepcounter{footnote}\\footnotetext{x}\n\\stepcounter{footnote}\\footnotetext{y}'));
+    assert.ok(body({ type: 'heading', attrs: { level: 1 }, content: [text('T'), note('n')] }).startsWith('\\section[{T}]{T\\footnote{n}}'));
+  });
+  it('exporta pies de figura, encabezado y pie de página', () => {
+    const tex = toLatex({ type: 'doc', content: [{ type: 'image', attrs: { src: 'data:image/png;base64,iVBORw0KGgo=', caption: 'A & B' } }] }, { header: 'Curso_1', footer: 'Ana' });
+    for (const snippet of ['\\captionof{figure}{A \\& B}', '\\fancyhead[C]{Curso\\_1}', '\\fancyfoot[L]{Ana}\\fancyfoot[R]{\\thepage}']) assert.ok(tex.includes(snippet), snippet);
+  });
 });
