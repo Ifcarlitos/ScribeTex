@@ -59,3 +59,20 @@
 .layout-fields input,.caption-input{border:1px solid #d8d8d8;border-radius:3px;padding:4px 6px;width:180px!important;font-size:12px}
 .dialog textarea{width:100%;min-height:90px;resize:vertical;border:1px solid #ccc;border-radius:4px;padding:8px}
 .template-dialog{width:640px}.template-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.template-grid button{text-align:left;border:1px solid #d6dde7;border-radius:6px;padding:14px;font-size:12px;color:#64748b}.template-grid button:hover{background:#eef4fe;border-color:#9cb9df}.template-grid strong{display:block;font-size:14px;color:#242424;margin-bottom:4px}
+
+/* References, blocks and tools */
+.tiptap .reference:before{content:attr(data-label);color:#235aa2}.tiptap .reference{border-radius:2px;cursor:default}.tiptap .reference:hover{background:#eef4fe}.tiptap .citation{cursor:pointer}
+.tiptap .tableWrapper[data-label]:before{content:attr(data-label);display:block;text-align:center;margin:1em 0 .5em}.tiptap .tableWrapper[data-label] table{margin-top:0}
+.tiptap [data-type=block-math][data-label]{position:relative}.tiptap [data-type=block-math][data-label]:after{content:attr(data-label);position:absolute;right:0;top:50%;transform:translateY(-50%)}
+.tiptap [data-theorem]{margin:.8em 0;padding:2px 0 2px 12px;border-left:3px solid #d5e1f0}.tiptap [data-theorem]:before{content:attr(data-label);font-weight:bold;display:block}.tiptap :is([data-theorem=theorem],[data-theorem=lemma],[data-theorem=proposition],[data-theorem=corollary])>p{font-style:italic}.tiptap [data-theorem=proof]:before{font-weight:normal;font-style:italic}.tiptap [data-theorem=proof]:after{content:'□';display:block;text-align:right;line-height:1}
+.tiptap [data-bibliography]:before{content:attr(data-label);white-space:pre-line;display:block}.tiptap [data-bibliography]{padding:6px 8px;border:1px dashed #b9c8da;border-radius:4px;cursor:default}
+.tiptap ul[data-type=taskList]{list-style:none;padding-left:0}.tiptap ul[data-type=taskList] li{display:flex;gap:8px}.tiptap ul[data-type=taskList] li>div{flex:1}.tiptap ul[data-type=taskList] input{accent-color:#235aa2}
+.tiptap mark{color:inherit;border-radius:1px}.painting .tiptap{cursor:copy}
+.cover-note{display:block;width:100%;text-align:center}.cover-note strong{display:block;font:20pt/1.3 'Latin Modern Roman','Times New Roman',serif;color:#235a86}.cover-note em{display:block;margin-top:4px;font-size:11px}
+.ribbon .highlight-select{width:82px}.ribbon .case-select{width:52px}.statusbar button:hover{text-decoration:underline}
+.wide-dialog{width:660px;max-height:90vh;overflow:auto}.dialog select{border:1px solid #ccc;border-radius:4px;padding:8px;background:#fff}
+.choice-list{max-height:38vh;overflow:auto;border:1px solid #dbe1e9;border-radius:5px;margin:10px 0}.choice-list>p{padding:0 12px}.choice-list>button{display:block;width:100%;text-align:left;padding:9px 12px;font-size:13px;border-bottom:1px solid #eef1f5}.choice-list>button:hover{background:#eef4fe}
+.source-row{display:flex;align-items:flex-start;gap:6px;padding:8px 12px;font-size:13px;border-bottom:1px solid #eef1f5;overflow-wrap:anywhere}.source-row>span{flex:1}.source-row label{flex:1;flex-direction:row;gap:9px;margin:0}.source-row input{margin-top:3px}.source-row button{padding:0 7px;font-size:16px}
+.source-tools{display:flex;gap:8px}.source-tools input{flex:1}.source-tools button{border:1px solid #d3d9e2;border-radius:4px;padding:6px 11px;font-size:13px}.source-form{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.source-form .full,.source-form p{grid-column:1/-1}
+.symbol-groups h3{font-size:12px;color:#64748b;margin:12px 0 5px}.symbol-groups section div{display:flex;flex-wrap:wrap;gap:4px}.symbol-groups section button{width:33px;height:33px;border:1px solid #dee4ec;border-radius:4px;font:18px 'Latin Modern Roman',Georgia,serif}.symbol-groups section button:hover{background:#e5eefb}
+.statistics{width:100%;font-size:13px}.statistics th{font-weight:400;text-align:left;padding:5px 0}.statistics thead th{color:#64748b;font-size:11px}.statistics td,.statistics thead th:not(:first-child){text-align:right}

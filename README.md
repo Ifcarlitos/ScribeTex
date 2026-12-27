@@ -54,6 +54,9 @@ Los tamaños son aproximados para la versión 0.2.0. Cada entrega incluye un arc
 - Fórmulas dentro del texto o en una línea aparte; atajos `Alt+=` y `Ctrl/⌘+Enter`.
 - Hoja A4 o Carta, orientación, márgenes, interlineado, saltos y números de página.
 - Títulos numerados, índice, notas al pie, pies de figura, encabezado y pie de página.
+- Citas y bibliografía (APA o numérica), importación BibTeX y referencias cruzadas automáticas.
+- Importación de documentos de Word, con sus ecuaciones.
+- Portada, marca de agua, teoremas, listas de tareas y resaltado.
 - Plantillas de informe, carta, apuntes y acta de reunión.
 - Guardado y apertura del formato editable `.scribetex`, con aviso de cambios sin guardar y recuperación local del borrador.
 - Generación de PDF con el motor incluido y previsualización dentro de la aplicación.

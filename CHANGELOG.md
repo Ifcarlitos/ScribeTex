@@ -21,6 +21,13 @@
 - Notas al pie numeradas, también dentro de tablas.
 - Pies de figura numerados, y texto de encabezado y pie de página.
 - Plantillas de informe, carta, apuntes y acta de reunión.
+- Importación de documentos de Word (`.docx`) con tablas, imágenes, notas al pie y ecuaciones.
+- Citas y bibliografía en estilo APA o numérico (IEEE), con importación de BibTeX.
+- Referencias cruzadas a títulos, figuras, tablas, ecuaciones y teoremas, que se renumeran solas.
+- Títulos de tabla, ecuaciones numeradas, e índices de figuras y de tablas.
+- Bloques de teorema, definición, ejemplo, demostración y otros.
+- Portada, marca de agua, listas de tareas, resaltado, sangría de párrafo y cambio de mayúsculas.
+- Copiar formato, símbolos, estadísticas del documento y corrección de comillas, rayas y puntos suspensivos al escribir.
 - Ancho y alineación de imágenes; pegar y arrastrar imágenes; conversión de WebP, GIF, BMP y AVIF, y reducción de las muy grandes.
 - Tablas de cualquier tamaño, columnas ajustables y celdas combinadas, también en el PDF.
 - Exportación del proyecto LaTeX con sus imágenes en un archivo ZIP.
@@ -29,6 +36,8 @@
 
 ### Cambiado
 
+- Las conversiones a PDF siguientes a la primera reutilizan la numeración anterior y evitan una pasada. Si nada ha cambiado, el PDF se abre al instante.
+- Escribir en documentos muy largos es más fluido.
 - El PDF usa los mismos colores, tamaños de título y separación de párrafos que el editor.
 - El borrador se guarda en IndexedDB y admite documentos con muchas imágenes. Los borradores anteriores se conservan.
 

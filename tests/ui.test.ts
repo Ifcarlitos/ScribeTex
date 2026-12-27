@@ -1,6 +1,7 @@
 // Drives the built interface in Chromium with a simulated native side. Run `npm run build` first.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { preview, type PreviewServer } from 'vite';
 
@@ -179,7 +180,7 @@ describe('Edición', () => {
   });
   test('ajusta imágenes y les pone pie sin perderlo al copiar', async ({ page, editor, button }) => {
     const data = await page.evaluate(() => { const canvas = document.createElement('canvas'); canvas.width = 300; canvas.height = 150; canvas.getContext('2d')!.fillRect(0, 0, 300, 150); return canvas.toDataURL('image/webp').split(',')[1]; });
-    await page.locator('input[type=file]').setInputFiles({ name: 'foto.webp', mimeType: 'image/webp', buffer: Buffer.from(data, 'base64') });
+    await page.locator('input[type=file][multiple]').setInputFiles({ name: 'foto.webp', mimeType: 'image/webp', buffer: Buffer.from(data, 'base64') });
     const image = editor.locator('img[src]');
     assert.match(await image.getAttribute('src') ?? '', /^data:image\/png/);
     await image.click();
@@ -203,6 +204,138 @@ describe('Edición', () => {
     });
     assert.equal(await text(editor), 'Pegado');
     assert.equal(await editor.locator('img[src]').count(), 0);
+  });
+});
+
+describe('Referencias y Word', () => {
+  test('cita fuentes, crea la bibliografía y cambia de estilo', async ({ page, editor, button, type }) => {
+    await type('Según ');
+    await page.getByRole('tab', { name: 'Referencias' }).click();
+    await button('Insertar cita').first().click();
+    await button('Nueva fuente').click();
+    await page.getByLabel('Autores').fill('García, Ana');
+    await page.getByLabel('Año').fill('2020');
+    await page.getByRole('textbox', { name: 'Título' }).fill('Un libro');
+    await button('Guardar fuente').click();
+    await page.getByLabel('Página o detalle').fill('p. 3');
+    await page.getByRole('dialog').getByRole('button', { name: 'Insertar cita' }).click();
+    const citation = editor.locator('.citation');
+    assert.equal(await citation.getAttribute('data-label'), '(García, 2020, p. 3)');
+    await button('Bibliografía').click();
+    await button('Bibliografía').click();
+    assert.equal(await editor.locator('[data-bibliography]').count(), 1);
+    await page.getByLabel('Estilo de cita').selectOption('numeric');
+    assert.equal(await editor.locator('[data-bibliography]').getAttribute('data-label'), '[1] A. García, Un libro, 2020.');
+    await button('Fuentes').click();
+    await button('Importar BibTeX').click();
+    await page.getByLabel('Entradas BibTeX').fill('@article{a, title={Otro}, author={Luis Ruiz}, year=2021}');
+    await button('Importar').click();
+    await page.getByText('1 fuente importada.').waitFor();
+    await page.getByText('Ruiz, L. (2021). Otro.').waitFor();
+  });
+  test('mantiene las referencias cruzadas al mover y copiar', async ({ page, editor, button, type }) => {
+    await type('Ver ');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Alt+=');
+    await page.getByLabel('En una línea aparte').check();
+    await button('Insertar fórmula').click();
+    await editor.locator('[data-type=block-math]').click();
+    await page.keyboard.press('Escape');
+    await page.getByLabel('Numerar ecuación').check();
+    await editor.getByText('Ver').click();
+    await page.keyboard.press('End');
+    await page.getByRole('tab', { name: 'Referencias' }).click();
+    await button('Referencia cruzada').click();
+    await page.getByRole('button', { name: /^\(1\)/ }).click();
+    const reference = editor.locator('.reference');
+    assert.equal(await reference.getAttribute('data-label'), '(1)');
+    const ids = () => editor.locator('[data-type=block-math]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-label')));
+    assert.deepEqual(await ids(), ['(1)']);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+c');
+    await page.keyboard.press('Control+Home');
+    await page.waitForTimeout(100);
+    await page.keyboard.press('Control+v');
+    await editor.locator('[data-type=block-math]').nth(1).waitFor();
+    assert.deepEqual(await ids(), ['(1)', '(2)']);
+    assert.deepEqual(await reference.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-label'))), ['(2)', '(2)']);
+  });
+  test('importa un documento de Word con ecuaciones, tablas e imágenes', async ({ page, editor, button, calls, saved }) => {
+    await page.getByLabel('Documento de Word').setInputFiles('tests/fixtures/word.docx');
+    await editor.getByText('Introducción').waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.equal(await saved(), 'Sin guardar');
+    assert.equal(await editor.locator('.katex-error').count(), 0);
+    for (const [selector, count] of [['[data-type=block-math]', 6], ['[data-type=inline-math]', 1], ['ul li', 2], ['ol li', 2], ['td[colspan="2"]', 1], ['img[src^="data:image/png"]', 1], ['mark', 1], ['.page-break', 1], ['p:has(> br.ProseMirror-trailingBreak:only-child)', 1]] as const) assert.equal(await editor.locator(selector).count(), count, selector);
+    await button('Vista previa PDF').click();
+    await page.getByText('1 / 1').waitFor();
+    const { latex } = (await calls('compile_pdf'))[0];
+    if (process.env.SAVE_WORD_LATEX) await writeFile(process.env.SAVE_WORD_LATEX, String(latex));
+    for (const part of ['\\sqrt{b^{2}-4ac}', '\\sum_{i=1}^{n} x_{i}', '\\begin{bmatrix}1 & \\alpha', '\\lim_{x\\to 0}', '\\begin{cases}x, &x\\geq 0', '\\vec{v}']) assert.ok(String(latex).includes(part), `${part}\n${latex}`);
+  });
+  test('rechaza archivos que no son de Word', async ({ page, editor, button, type }) => {
+    await type('actual');
+    await page.getByLabel('Documento de Word').setInputFiles({ name: 'x.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('nada') });
+    await button('Entendido').click();
+    assert.equal(await text(editor), 'actual');
+  });
+});
+
+describe('Herramientas', () => {
+  test('teoremas, tareas, sangría, resaltado y mayúsculas', async ({ page, editor, button, type }) => {
+    await type('hola mundo');
+    await page.keyboard.press('Control+a');
+    await page.getByLabel('Resaltado').selectOption('#b9f6ca');
+    await page.getByLabel('Cambiar mayúsculas').selectOption('upper');
+    assert.equal(await editor.locator('mark').innerText(), 'HOLA MUNDO');
+    await button('Aumentar sangría').click();
+    assert.equal(await editor.locator('p[data-indent="1"]').count(), 1);
+    await page.getByRole('tab', { name: 'Insertar' }).click();
+    await page.getByLabel('Insertar bloque').selectOption('definition');
+    await page.getByLabel('Nombre del bloque').fill('Saludo');
+    assert.equal(await editor.locator('[data-theorem]').getAttribute('data-label'), 'Definición 1 (Saludo).');
+    await page.getByLabel('Tipo de bloque').selectOption('');
+    assert.equal(await editor.locator('[data-theorem]').count(), 0);
+    await page.getByRole('tab', { name: 'Inicio' }).click();
+    await button('Lista de tareas').click();
+    await editor.locator('input[type=checkbox]').check();
+    assert.equal(await editor.locator('li[data-checked=true]').count(), 1);
+  });
+  test('título de tabla, portada, símbolos y estadísticas', async ({ page, editor, button }) => {
+    await editor.click();
+    await page.getByRole('tab', { name: 'Insertar' }).click();
+    await button('Símbolo').click();
+    await button('Insertar €').click();
+    await button('Cerrar').click();
+    assert.equal(await text(editor), '€');
+    await button('Insertar tabla').click();
+    await page.getByLabel('Título de la tabla').click();
+    await page.keyboard.type('Gastos');
+    assert.equal(await editor.locator('.tableWrapper').getAttribute('data-label'), 'Tabla 1: Gastos');
+    await page.getByRole('tab', { name: 'Disposición' }).click();
+    await button('Portada').click();
+    await page.getByLabel('Autor o autores').fill('Ana');
+    await button('Aceptar').click();
+    await page.getByText('Portada · en el PDF').waitFor();
+    await page.getByTitle('Estadísticas del documento').click();
+    await page.getByRole('row', { name: 'Tablas 1' }).waitFor();
+  });
+  test('copia el formato y reutiliza el PDF si nada cambia', async ({ page, editor, button, calls, type }) => {
+    await type('uno');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+b');
+    await page.keyboard.press('End');
+    await page.waitForTimeout(100); // the editor reads the caret after the key
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Control+b');
+    await page.keyboard.type('dos');
+    await editor.getByText('uno').click();
+    await button('Copiar formato').click();
+    await editor.getByText('dos').dblclick({ position: { x: 8, y: 8 } });
+    await page.waitForTimeout(200);
+    assert.equal(await editor.locator('strong').count(), 2);
+    for (let i = 0; i < 2; i++) { await button('Vista previa PDF').click(); await page.getByText('1 / 1').waitFor(); await page.keyboard.press('Escape'); }
+    assert.equal((await calls('compile_pdf')).length, 1);
   });
 });
 

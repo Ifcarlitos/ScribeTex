@@ -9,7 +9,12 @@ import { TextStyleKit } from '@tiptap/extension-text-style';
 import Superscript from '@tiptap/extension-superscript';
 import Subscript from '@tiptap/extension-subscript';
 import Mathematics from '@tiptap/extension-mathematics';
+import Highlight from '@tiptap/extension-highlight';
+import { TaskItem, TaskList } from '@tiptap/extension-list';
+import Typography from '@tiptap/extension-typography';
 import { safeLink } from '../lib/latex';
+import { Indent } from './formatting';
+import { BibliographyList, createCitation, CrossRef, NumberingExtension, Theorem } from './references';
 import { Search } from './search';
 
 const MathMetadata = Extension.create({
@@ -88,7 +93,7 @@ const createFootnote = (edit: EditNode) => Node.create({
   },
 });
 
-export function createExtensions(editMath: EditNode, editFootnote: EditNode) {
+export function createExtensions(editMath: EditNode, editFootnote: EditNode, editCitation: EditNode) {
   return [
     StarterKit.configure({
       link: {
@@ -101,7 +106,10 @@ export function createExtensions(editMath: EditNode, editFootnote: EditNode) {
     TableKit.configure({ table: { resizable: true } }),
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
     TextStyleKit.configure({ backgroundColor: false, lineHeight: false }),
-    Superscript, Subscript, createFootnote(editFootnote), PageBreak, Search, MathMetadata,
+    Superscript, Subscript, createFootnote(editFootnote), createCitation(editCitation), CrossRef, BibliographyList, Theorem, Indent, NumberingExtension, PageBreak,
+    Highlight.configure({ multicolor: true }), TaskList, TaskItem.configure({ nested: true }),
+    // Only the corrections of a word processor; the rest would alter formulas and codes typed as text.
+    Typography.configure({ leftArrow: false, copyright: false, trademark: false, servicemark: false, registeredTrademark: false, oneHalf: false, oneQuarter: false, threeQuarters: false, plusMinus: false, notEqual: false, multiplication: false, superscriptTwo: false, superscriptThree: false }), Search, MathMetadata,
     Mathematics.configure({ inlineOptions: { onClick: editMath }, blockOptions: { onClick: editMath }, katexOptions: { throwOnError: false, trust: false, maxExpand: 200, maxSize: 20 } }),
   ];
 }

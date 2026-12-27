@@ -7,7 +7,7 @@ import { toLatexProject } from './latex';
 import { templates } from './templates';
 
 describe('Plantillas', () => {
-  const schema = getSchema(createExtensions(() => {}, () => {}));
+  const schema = getSchema(createExtensions(() => {}, () => {}, () => {}));
   for (const template of templates) it(`«${template.name}» se puede editar, guardar y exportar`, () => {
     const document = template.build(new Date(2026, 0, 5));
     schema.nodeFromJSON(document.content).check();

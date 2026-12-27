@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { EditorContent, useEditor, useEditorState, type JSONContent } from '@tiptap/react';
+import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react';
 import type { Node as DocumentNode } from '@tiptap/pm/model';
 import { EditorState, NodeSelection } from '@tiptap/pm/state';
 import 'katex/dist/katex.min.css';
@@ -9,19 +9,22 @@ import { Dialog } from './Dialog';
 import { FindBar } from './FindBar';
 import { FootnoteDialog, type FootnoteTarget } from './FootnoteDialog';
 import { LinkDialog } from './LinkDialog';
+import { CoverDialog, CrossRefDialog, SourcesDialog } from './ReferenceDialogs';
 import { TemplateDialog } from './TemplateDialog';
+import { countText, countWords, StatisticsDialog, SymbolDialog } from './ToolDialogs';
 import { createExtensions, removeRemoteImages } from '../editor/extensions';
+import { updateNumbering } from '../editor/references';
 import { defaultSettings, pageSize, parseDocument, safeFileName, serializeDocument, untitled, type DocumentSettings, type ScribeDocument } from '../lib/document';
 import { loadDraft, saveDraft } from '../lib/draft';
 import { imageTypes, prepareImage } from '../lib/images';
-import { toLatexProject } from '../lib/latex';
+import { toLatexProject, type LatexProject } from '../lib/latex';
 import { createZip } from '../lib/zip';
 import * as platform from '../lib/platform';
 
 const PdfPreview = lazy(() => import('./PdfPreview'));
 const emptyDocument: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] };
 type Failure = { title: string; message: string; details?: string; recovery?: string };
-type Panel = 'math' | 'link' | 'footnote' | 'templates' | null;
+export type Panel = 'math' | 'link' | 'footnote' | 'templates' | 'citation' | 'sources' | 'crossRef' | 'cover' | 'symbols' | 'statistics' | null;
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const nameToTitle = (name: string) => name.replace(/\.(scribetex|json)$/i, '') || untitled;
@@ -41,12 +44,16 @@ export function DocumentEditor() {
   const [panel, setPanel] = useState<Panel>(null);
   const [mathTarget, setMathTarget] = useState<MathTarget | undefined>();
   const [footnote, setFootnote] = useState<FootnoteTarget | undefined>();
+  const [citation, setCitation] = useState<{ pos: number; sources: string[]; locator: string } | undefined>();
+  const [painter, setPainter] = useState<((editor: Editor) => boolean) | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
   const [pdf, setPdf] = useState<{ data: Uint8Array<ArrayBuffer>; warnings: string[] } | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [pending, setPending] = useState<{ run: () => void } | null>(null);
   const imageInput = useRef<HTMLInputElement>(null);
+  const wordInput = useRef<HTMLInputElement>(null);
+  const lastPdf = useRef<{ project: LatexProject; data: Uint8Array<ArrayBuffer> } | null>(null);
   const loading = useRef(false);
   const saving = useRef(false);
   // The editor keeps its first callbacks, so they read the latest values from here.
@@ -61,8 +68,11 @@ export function DocumentEditor() {
   const editFootnote = (node: DocumentNode, pos: number) => { setFootnote({ pos, text: node.attrs.text }); setPanel('footnote'); };
   const newFootnote = () => { setFootnote(undefined); setPanel('footnote'); };
 
+  const editCitation = (node: DocumentNode, pos: number) => { setCitation({ pos, sources: node.attrs.sources, locator: node.attrs.locator }); setPanel('citation'); };
+  const newCitation = () => { setCitation(undefined); setPanel('citation'); };
+
   const editor = useEditor({
-    extensions: createExtensions(editMath, editFootnote),
+    extensions: createExtensions(editMath, editFootnote, editCitation),
     content: emptyDocument,
     onUpdate: () => { if (!loading.current) setModified(true); },
     editorProps: {
@@ -91,6 +101,7 @@ export function DocumentEditor() {
         const { selection } = view.state;
         if (selection instanceof NodeSelection && ['inlineMath', 'blockMath'].includes(selection.node.type.name) && (event.key === 'Enter' || (event.altKey && event.key === '='))) { event.preventDefault(); editMath(selection.node, selection.from); return true; }
         if (selection instanceof NodeSelection && selection.node.type.name === 'footnote' && event.key === 'Enter') { event.preventDefault(); editFootnote(selection.node, selection.from); return true; }
+        if (selection instanceof NodeSelection && selection.node.type.name === 'citation' && event.key === 'Enter') { event.preventDefault(); editCitation(selection.node, selection.from); return true; }
         if (event.altKey && event.key === '=') { event.preventDefault(); newMath(); return true; }
         return false;
       },
@@ -100,7 +111,8 @@ export function DocumentEditor() {
   const state = useEditorState({ editor, selector: ({ editor: e }) => {
     const headings: { text: string; pos: number; level: number }[] = [];
     e?.state.doc.descendants((node, pos) => { if (node.type.name === 'heading') headings.push({ text: node.textContent, pos, level: node.attrs.level }); return !node.isTextblock; });
-    return { words: e?.getText().trim().split(/\s+/).filter(Boolean).length ?? 0, headings };
+    const selection = e?.state.selection;
+    return { words: e ? countWords(e.state.doc) : 0, selected: e && selection && !selection.empty ? countText(e.state.doc.textBetween(selection.from, selection.to, '\n', ' ')).words : 0, headings };
   } });
 
   /** Starts a fresh editor state so Undo can never bring back the previous document. */
@@ -151,6 +163,7 @@ export function DocumentEditor() {
     return () => { clearTimeout(timer); editor.off('update', schedule); document.removeEventListener('visibilitychange', flush); window.removeEventListener('pagehide', flush); };
   }, [editor, ready, serialize, modified, revision]);
 
+  useEffect(() => { if (editor) updateNumbering(editor, settings); }, [editor, settings, revision]);
   useEffect(() => { void platform.setModified(modified).catch(() => {}); }, [modified]);
   useEffect(() => { document.title = `${modified ? '• ' : ''}${title || untitled} — ScribeTex`; }, [title, modified]);
 
@@ -203,6 +216,26 @@ export function DocumentEditor() {
     } catch (error) { fail(error); }
   })());
 
+  async function importWord(file: File) {
+    if (!editor) return;
+    setMessage('Importando el documento de Word…');
+    try {
+      const unchanged = snapshot();
+      const { importDocx } = await import('../lib/docx');
+      const imported = await importDocx(file, editor.schema);
+      const apply = () => {
+        try {
+          load({ title: file.name.replace(/\.docx$/i, '') || untitled, settings: imported.settings, content: imported.content });
+          // It exists only in Word's format until it is saved.
+          setModified(true); void platform.closeDocument();
+          setMessage(`Importado: ${file.name}`);
+          if (imported.warnings.length) setFailure({ title: 'Documento importado con avisos', message: imported.warnings.join(' ') });
+        } catch (error) { setFailure({ title: 'No se pudo importar el documento', message: 'El documento actual no ha cambiado.', details: errorText(error) }); }
+      };
+      if (unchanged()) apply(); else setPending({ run: apply });
+    } catch (error) { setMessage('Listo'); setFailure({ title: 'No se pudo importar el documento', message: errorText(error) }); }
+  }
+
   async function insertImages(files: File[], position?: number) {
     if (!editor) return;
     setMessage('Preparando la imagen…');
@@ -235,7 +268,11 @@ export function DocumentEditor() {
     setBusy(true); setProgress('Generando PDF…');
     try {
       const project = toLatexProject(editor.getJSON(), { ...settings, title });
-      setPdf({ data: await platform.compilePdf(project, setProgress), warnings: project.warnings });
+      const last = lastPdf.current;
+      const same = !!last && last.project.latex === project.latex && last.project.assets.length === project.assets.length && project.assets.every((asset, index) => asset.data === last.project.assets[index].data);
+      const data = same ? last.data : await platform.compilePdf(project, setProgress);
+      lastPdf.current = { project, data };
+      setPdf({ data, warnings: project.warnings });
       setMessage('PDF generado.');
     } catch (error) {
       const [summary, ...details] = errorText(error).split('\n');
@@ -249,6 +286,7 @@ export function DocumentEditor() {
     catch (error) { setPdf(null); setFailure({ title: 'No se pudo guardar el PDF', message: errorText(error) }); }
   }
 
+  const closePanel = () => { setPanel(null); editor?.view.focus(); };
   const modal = !!(panel || pdf || failure || pending);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -263,6 +301,9 @@ export function DocumentEditor() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  /** The copied format is applied to the next selection made with the mouse, once the editor has read it. */
+  const applyPainter = () => { if (painter && editor) setTimeout(() => { if (painter(editor)) setPainter(null); }, 50); };
+
   const page = pageSize(settings);
   const paperStyle = { width: `${page.width}mm`, minHeight: `${page.height}mm`, padding: `${settings.margin}mm`, '--line-spacing': settings.lineSpacing } as CSSProperties;
   // Recovering the draft replaces the document, so nothing can be edited until it finishes.
@@ -271,21 +312,27 @@ export function DocumentEditor() {
       <input aria-label="Nombre del documento" value={title} onChange={event => { setTitle(event.target.value); setModified(true); }}/><span className="save-state">{modified ? 'Sin guardar' : ''}</span><span className="app-name">ScribeTex</span>
       {busy && <button className="cancel-button" onClick={() => void platform.cancelPdf()}>Cancelar</button>}
       <button className="pdf-button" onClick={() => void preview()} disabled={busy}>{busy ? 'Generando…' : 'Vista previa PDF'}</button></header>
-    {editor && <Ribbon editor={editor} settings={settings} onSettings={changeSettings} onImage={() => imageInput.current?.click()} onMath={newMath} onLink={() => setPanel('link')} onFind={() => setFinding(true)} onSave={() => void save()} onSaveAs={() => void save(true)} onOpen={open} onNew={() => create()} onTemplates={() => setPanel('templates')} onFootnote={newFootnote} onPdf={() => void preview()} onTex={() => void exportTex()} busy={busy} outline={outline} onOutline={() => setOutline(!outline)} zoom={zoom} onZoom={setZoom}/>}
+    {editor && <Ribbon editor={editor} settings={settings} onSettings={changeSettings} onImage={() => imageInput.current?.click()} onMath={newMath} onLink={() => setPanel('link')} onFind={() => setFinding(true)} onSave={() => void save()} onSaveAs={() => void save(true)} onOpen={open} onNew={() => create()} onTemplates={() => setPanel('templates')} onFootnote={newFootnote} onPanel={setPanel} onCitation={newCitation} onWord={() => guard(() => wordInput.current?.click())} painting={!!painter} onPainter={format => setPainter(() => format)} onMessage={setMessage} onPdf={() => void preview()} onTex={() => void exportTex()} busy={busy} outline={outline} onOutline={() => setOutline(!outline)} zoom={zoom} onZoom={setZoom}/>}
     <input ref={imageInput} hidden multiple type="file" accept={imageTypes.join(',')} onChange={event => { const files = pictures(event.target.files); event.target.value = ''; if (files.length) void insertImages(files); }}/>
+    <input ref={wordInput} hidden type="file" aria-label="Documento de Word" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importWord(file); }}/>
     {finding && editor && <FindBar editor={editor} onMessage={setMessage} onClose={() => { setFinding(false); editor.view.focus(); }}/>}
     <div className="workspace">
       {outline && <aside className="navigation"><h2>Navegación</h2><p>Títulos del documento</p>{state?.headings.length ? state.headings.map(h => <button key={h.pos} style={{ paddingLeft: h.level * 10 }} onClick={() => editor?.chain().focus().setTextSelection(h.pos + 1).scrollIntoView().run()}>{h.text || 'Sin título'}</button>) : <p>Aplica un estilo de título para verlo aquí.</p>}</aside>}
-      <main className="document-canvas"><div className="page-stage" style={{ zoom: zoom / 100, width: `${page.width}mm` } as CSSProperties}>
+      <main className={`document-canvas ${painter ? 'painting' : ''}`} onMouseUp={applyPainter}><div className="page-stage" style={{ zoom: zoom / 100, width: `${page.width}mm` } as CSSProperties}>
         <div className="ruler" aria-hidden="true">{Array.from({ length: Math.floor(page.width / 10) + 1 }, (_, i) => <span key={i} style={{ left: `${i * 10}mm` }}>{i || ''}</span>)}</div>
-        <div data-header={settings.header || undefined} data-footer={settings.footer || undefined} className={`paper ${settings.numberedHeadings ? 'numbered' : ''}`} style={paperStyle}>{settings.toc && <div className="toc-note">Índice · se genera al crear el PDF, en su propia página</div>}<EditorContent editor={editor}/></div>
+        <div data-header={settings.header || undefined} data-footer={settings.footer || undefined} className={`paper ${settings.numberedHeadings ? 'numbered' : ''}`} style={paperStyle}>{settings.cover && <button className="toc-note cover-note" onClick={() => setPanel('cover')}><strong>{title || untitled}</strong>{[settings.subtitle, settings.author, settings.institution, settings.coverDate].filter(Boolean).join(' · ')}<em>Portada · en el PDF ocupa su propia página</em></button>}{(settings.toc || settings.listOfFigures || settings.listOfTables) && <div className="toc-note">{[settings.toc && 'Índice', settings.listOfFigures && 'Índice de figuras', settings.listOfTables && 'Índice de tablas'].filter(Boolean).join(' · ')} · se genera al crear el PDF, en su propia página</div>}<EditorContent editor={editor}/></div>
       </div></main>
     </div>
-    <footer className="statusbar"><span role="status" title={progress || message}>{progress || message}</span><span>{state?.words ?? 0} palabras</span><span className="status-spacer"/><button onClick={() => setOutline(!outline)} aria-pressed={outline}>☷ Navegación</button><label>Zoom <input aria-label="Zoom del documento" type="range" min="50" max="200" step="10" value={zoom} onChange={event => setZoom(Number(event.target.value))}/></label><span>{zoom}%</span></footer>
-    {panel === 'math' && editor && <MathDialog editor={editor} target={mathTarget} onClose={() => { setPanel(null); editor.view.focus(); }}/>}
-    {panel === 'footnote' && editor && <FootnoteDialog editor={editor} target={footnote} onClose={() => { setPanel(null); editor.view.focus(); }}/>}
+    <footer className="statusbar"><span role="status" title={progress || message}>{progress || message}</span><button title="Estadísticas del documento" onClick={() => setPanel('statistics')}>{state?.selected ? `${state.selected} de ` : ''}{state?.words ?? 0} palabras</button><span className="status-spacer"/><button onClick={() => setOutline(!outline)} aria-pressed={outline}>☷ Navegación</button><label>Zoom <input aria-label="Zoom del documento" type="range" min="50" max="200" step="10" value={zoom} onChange={event => setZoom(Number(event.target.value))}/></label><span>{zoom}%</span></footer>
+    {panel === 'math' && editor && <MathDialog editor={editor} target={mathTarget} onClose={closePanel}/>}
+    {panel === 'footnote' && editor && <FootnoteDialog editor={editor} target={footnote} onClose={closePanel}/>}
     {panel === 'templates' && <TemplateDialog onClose={() => { setPanel(null); editor?.view.focus(); }} onChoose={template => { setPanel(null); create(template); }}/>}
-    {panel === 'link' && editor && <LinkDialog editor={editor} onClose={() => { setPanel(null); editor.view.focus(); }}/>}
+    {(panel === 'citation' || panel === 'sources') && editor && <SourcesDialog editor={editor} manage={panel === 'sources'} target={panel === 'citation' ? citation : undefined} settings={settings} onSettings={changeSettings} onClose={closePanel}/>}
+    {panel === 'crossRef' && editor && <CrossRefDialog editor={editor} onClose={closePanel}/>}
+    {panel === 'cover' && <CoverDialog settings={settings} onSettings={changeSettings} onClose={closePanel}/>}
+    {panel === 'symbols' && editor && <SymbolDialog editor={editor} onClose={closePanel}/>}
+    {panel === 'statistics' && editor && <StatisticsDialog editor={editor} onClose={closePanel}/>}
+    {panel === 'link' && editor && <LinkDialog editor={editor} onClose={closePanel}/>}
     {pdf && <Suspense fallback={<div className="modal-backdrop"><p>Cargando visor PDF…</p></div>}><PdfPreview data={pdf.data} warnings={pdf.warnings} onSave={() => void savePdf()} onClose={() => setPdf(null)}/></Suspense>}
     {pending && <Dialog label="Cambios sin guardar" onClose={() => setPending(null)}><header><h2>¿Guardar los cambios?</h2></header><div className="dialog-body"><p>«{title || untitled}» tiene cambios que no están guardados en un archivo.</p></div>
       <footer className="dialog-actions"><button onClick={() => { const { run } = pending; setPending(null); run(); }}>No guardar</button><span/><button onClick={() => setPending(null)}>Cancelar</button><button data-autofocus className="primary-button" onClick={() => { const { run } = pending; setPending(null); void save().then(saved => { if (saved) run(); }); }}>Guardar</button></footer></Dialog>}
