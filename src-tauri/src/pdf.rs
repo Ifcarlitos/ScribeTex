@@ -1,3 +1,4 @@
+use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{
     fs,
     io::{self, Read, Seek, SeekFrom},
@@ -7,9 +8,14 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::Manager;
+use tauri::{
+    ipc::{Channel, Response},
+    Manager,
+};
 
 static COMPILING: AtomicBool = AtomicBool::new(false);
+static CANCELLED: AtomicBool = AtomicBool::new(false);
+const CANCELLED_MESSAGE: &str = "Conversión cancelada.";
 const MAX_INPUT: usize = 2 * 1024 * 1024;
 const MAX_OUTPUT: u64 = 24 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(300);
@@ -22,9 +28,20 @@ impl Drop for CompileGuard {
 }
 
 #[derive(serde::Deserialize)]
-pub struct Asset {
+pub struct EncodedAsset {
+    name: String,
+    data: String,
+}
+
+struct Asset {
     name: String,
     data: Vec<u8>,
+}
+
+/// Stops the running conversion; the engine is killed at the next status check.
+#[tauri::command]
+pub fn cancel_pdf() {
+    CANCELLED.store(true, Ordering::Release);
 }
 
 /// The frontend supplies generated LaTeX, never a shell command or arbitrary paths.
@@ -32,11 +49,24 @@ pub struct Asset {
 pub async fn compile_pdf(
     app: tauri::AppHandle,
     latex: String,
-    assets: Vec<Asset>,
-) -> Result<Vec<u8>, String> {
+    assets: Vec<EncodedAsset>,
+    progress: Channel<String>,
+) -> Result<Response, String> {
     if latex.len() > MAX_INPUT {
         return Err("El documento es demasiado grande para esta versión (máximo 2 MB).".into());
     }
+    let assets = assets
+        .into_iter()
+        .map(|asset| {
+            STANDARD
+                .decode(asset.data)
+                .map(|data| Asset {
+                    name: asset.name,
+                    data,
+                })
+                .map_err(|_| "Una imagen del documento está dañada.".to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     if assets.len() > 64
         || assets.iter().map(|asset| asset.data.len()).sum::<usize>() > 20 * 1024 * 1024
     {
@@ -66,6 +96,7 @@ pub async fn compile_pdf(
     {
         return Err("Ya hay un documento convirtiéndose en PDF.".into());
     }
+    CANCELLED.store(false, Ordering::Release);
     let bundled_engine = app
         .path()
         .resource_dir()
@@ -80,7 +111,10 @@ pub async fn compile_pdf(
         .filter(|path| path.is_file());
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = CompileGuard;
-        compile(&latex, &assets, bundled_engine)
+        compile(&latex, &assets, bundled_engine, &CANCELLED, &|message| {
+            let _ = progress.send(message);
+        })
+        .map(Response::new)
     })
     .await
     .map_err(|_| "No se pudo completar la conversión a PDF.".to_string())?
@@ -90,6 +124,8 @@ fn compile(
     latex: &str,
     assets: &[Asset],
     bundled_engine: Option<PathBuf>,
+    cancelled: &AtomicBool,
+    progress: &dyn Fn(String),
 ) -> Result<Vec<u8>, String> {
     let directory = tempfile::Builder::new()
         .prefix("scribetex-")
@@ -108,24 +144,28 @@ fn compile(
     tectonic
         .args(["--untrusted", "--keep-logs", "document.tex"])
         .env("TECTONIC_UNTRUSTED_MODE", "1");
-    match run_engine(tectonic, root) {
+    match run_engine(tectonic, root, cancelled, progress) {
         Ok(()) => {}
         Err(EngineError::Missing) => {
-            let mut pdflatex = Command::new("pdflatex");
-            pdflatex
-                .args([
-                    "-no-shell-escape",
-                    "-interaction=nonstopmode",
-                    "-halt-on-error",
-                    "-file-line-error",
-                    "document.tex",
-                ])
-                .env("openin_any", "p")
-                .env("openout_any", "p");
-            match run_engine(pdflatex, root) {
-                Ok(()) => {}
-                Err(EngineError::Missing) => return Err("No se encontró el motor PDF. Instala Tectonic y añádelo al PATH, o utiliza una instalación existente de MiKTeX/TeX Live con pdflatex.".into()),
-                Err(EngineError::Failed(message)) => return Err(message),
+            // Tectonic repeats passes by itself. Tables, bookmarks and the table of
+            // contents need up to three when calling pdflatex directly.
+            for _ in 0..3 {
+                let mut pdflatex = Command::new("pdflatex");
+                pdflatex
+                    .args([
+                        "-no-shell-escape",
+                        "-interaction=nonstopmode",
+                        "-halt-on-error",
+                        "-file-line-error",
+                        "document.tex",
+                    ])
+                    .env("openin_any", "p")
+                    .env("openout_any", "p");
+                match run_engine(pdflatex, root, cancelled, progress) {
+                    Ok(()) => {}
+                    Err(EngineError::Missing) => return Err("No se encontró el motor PDF. Instala Tectonic y añádelo al PATH, o utiliza una instalación existente de MiKTeX/TeX Live con pdflatex.".into()),
+                    Err(EngineError::Failed(message)) => return Err(message),
+                }
             }
         }
         Err(EngineError::Failed(message)) => return Err(message),
@@ -150,7 +190,12 @@ enum EngineError {
     Failed(String),
 }
 
-fn run_engine(mut command: Command, directory: &Path) -> Result<(), EngineError> {
+fn run_engine(
+    mut command: Command,
+    directory: &Path,
+    cancelled: &AtomicBool,
+    progress: &dyn Fn(String),
+) -> Result<(), EngineError> {
     let output = fs::File::create(directory.join("engine-output.log")).map_err(|_| {
         EngineError::Failed("No se pudo preparar el registro del motor PDF.".into())
     })?;
@@ -175,14 +220,19 @@ fn run_engine(mut command: Command, directory: &Path) -> Result<(), EngineError>
         }
     })?;
     let started = Instant::now();
+    let mut last_report = Instant::now();
+    let mut last_message = String::new();
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(_)) => {
-                return Err(EngineError::Failed(format!(
-                    "No se pudo convertir el documento. {}",
-                    read_diagnostic(directory)
-                )));
+                let diagnostic = read_diagnostic(directory);
+                let summary = if is_network_error(&diagnostic) {
+                    "No se pudieron descargar los paquetes LaTeX. Comprueba la conexión a Internet y vuelve a intentarlo."
+                } else {
+                    "No se pudo convertir el documento."
+                };
+                return Err(EngineError::Failed(format!("{summary}\n{diagnostic}")));
             }
             Ok(None) => {}
             Err(_) => {
@@ -191,6 +241,22 @@ fn run_engine(mut command: Command, directory: &Path) -> Result<(), EngineError>
                 return Err(EngineError::Failed(
                     "Se perdió la conexión con el motor PDF.".into(),
                 ));
+            }
+        }
+        if cancelled.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(EngineError::Failed(CANCELLED_MESSAGE.into()));
+        }
+        if last_report.elapsed() > Duration::from_millis(500) {
+            last_report = Instant::now();
+            if let Some(message) =
+                describe_progress(&read_tail(&directory.join("engine-output.log")))
+            {
+                if message != last_message {
+                    progress(message.clone());
+                    last_message = message;
+                }
             }
         }
         let too_large = ["document.log", "document.pdf", "engine-output.log"]
@@ -206,11 +272,44 @@ fn run_engine(mut command: Command, directory: &Path) -> Result<(), EngineError>
             return Err(EngineError::Failed(if too_large {
                 "El motor PDF superó el límite de tamaño permitido.".into()
             } else {
-                format!("La conversión superó los cinco minutos. En el primer uso Tectonic puede necesitar conexión para descargar fuentes y paquetes; vuelve a intentarlo. {}", read_diagnostic(directory))
+                format!("La conversión superó los cinco minutos. En el primer uso Tectonic puede necesitar conexión para descargar fuentes y paquetes; vuelve a intentarlo.\n{}", read_diagnostic(directory))
             }));
         }
         thread::sleep(Duration::from_millis(50));
     }
+}
+
+fn is_network_error(diagnostic: &str) -> bool {
+    [
+        "error sending request",
+        "couldn't get it from the internet",
+        "failed to fetch",
+        "dns error",
+    ]
+    .iter()
+    .any(|pattern| diagnostic.contains(pattern))
+}
+
+/// Translates the engine's latest line into something meaningful while waiting.
+fn describe_progress(log: &str) -> Option<String> {
+    let line = log
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| line.starts_with("note:"))?;
+    let note = line.trim_start_matches("note:").trim();
+    let lower = note.to_lowercase();
+    if let Some(name) = lower.strip_prefix("downloading ") {
+        let name: String = name.chars().take(60).collect();
+        return Some(format!("Descargando recursos LaTeX: {name}"));
+    }
+    if lower.contains("running xdvipdfmx") {
+        return Some("Creando el archivo PDF…".into());
+    }
+    if lower.contains("running tex") || lower.contains("rerunning tex") {
+        return Some("Componiendo las páginas…".into());
+    }
+    None
 }
 
 fn read_diagnostic(directory: &Path) -> String {
@@ -245,6 +344,35 @@ fn read_tail(path: &Path) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn progress_and_network_errors_are_understandable() {
+        assert_eq!(
+            describe_progress("note: Running TeX ...\nnote: downloading ulem.sty\n").as_deref(),
+            Some("Descargando recursos LaTeX: ulem.sty")
+        );
+        assert_eq!(describe_progress("warning: something"), None);
+        assert!(is_network_error(
+            "Error: error sending request for url (https://x)"
+        ));
+        assert!(!is_network_error(
+            "error: document.tex:4: Undefined control sequence"
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancelling_stops_the_engine() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut command = Command::new("sleep");
+        command.arg("30");
+        let started = Instant::now();
+        let result = run_engine(command, directory.path(), &AtomicBool::new(true), &|_| {});
+        assert!(
+            matches!(result, Err(EngineError::Failed(message)) if message == CANCELLED_MESSAGE)
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
     /// Run `npm run smoke:pdf` first to generate the actual serializer fixture and
     /// provision the platform's Tectonic engine. This deliberately uses the same
     /// compile path as the desktop command rather than mocking the subprocess.
@@ -273,8 +401,14 @@ mod tests {
             "tectonic"
         });
         assert!(engine.is_file(), "bundled engine must exist");
-        let pdf = compile(&source, &assets, Some(engine))
-            .expect("actual desktop backend should compile the serializer document");
+        let pdf = compile(
+            &source,
+            &assets,
+            Some(engine),
+            &AtomicBool::new(false),
+            &|_| {},
+        )
+        .expect("actual desktop backend should compile the serializer document");
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(
             pdf.len() > 1024,
