@@ -24,6 +24,7 @@ Esta lista orienta el desarrollo; no supone fechas de entrega ni compromisos de 
 - [x] Exportar proyectos LaTeX completos con sus imágenes.
 - [x] Mejorar el tamaño y la colocación de imágenes en la exportación.
 - [x] Combinar celdas y ajustar columnas de tablas.
+- [x] Bibliografía, referencias cruzadas e importación de Word.
 - [ ] Estilos y bordes de tabla.
 - [x] Cancelación y progreso de las descargas del primer PDF.
 - [ ] Distribución opcional con recursos preparados para uso sin conexión.
@@ -31,6 +32,6 @@ Esta lista orienta el desarrollo; no supone fechas de entrega ni compromisos de 
 
 ## Ideas por estudiar
 
-Plantillas propias, bibliografía, referencias cruzadas y una interfaz traducida. La importación DOCX y la colaboración en tiempo real requieren evaluar alcance y compatibilidad antes de incorporarse al plan.
+Plantillas propias, texto en columnas, exportación a DOCX, comentarios y una interfaz traducida. La colaboración en tiempo real requiere evaluar alcance y compatibilidad antes de incorporarse al plan.
 
 Puedes proponer prioridades en [Issues](https://github.com/Ifcarlitos/ScribeTex/issues).

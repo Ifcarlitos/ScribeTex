@@ -4,7 +4,10 @@ use std::{
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -15,10 +18,16 @@ use tauri::{
 
 static COMPILING: AtomicBool = AtomicBool::new(false);
 static CANCELLED: AtomicBool = AtomicBool::new(false);
+/// Page numbers and references of the last successful conversion. Starting from them
+/// usually saves a whole TeX pass, and nothing about the document is left on disk.
+static AUXILIARY: Mutex<Auxiliary> = Mutex::new(Auxiliary::new());
+const AUXILIARY_EXTENSIONS: [&str; 5] = ["aux", "toc", "lof", "lot", "out"];
 const CANCELLED_MESSAGE: &str = "Conversión cancelada.";
 const MAX_INPUT: usize = 2 * 1024 * 1024;
 const MAX_OUTPUT: u64 = 24 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(300);
+
+type Auxiliary = Vec<(&'static str, Vec<u8>)>;
 
 struct CompileGuard;
 impl Drop for CompileGuard {
@@ -111,22 +120,63 @@ pub async fn compile_pdf(
         .filter(|path| path.is_file());
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = CompileGuard;
-        compile(&latex, &assets, bundled_engine, &CANCELLED, &|message| {
+        let progress = |message| {
             let _ = progress.send(message);
-        })
-        .map(Response::new)
+        };
+        let previous = std::mem::take(&mut *lock_auxiliary());
+        let reused = !previous.is_empty();
+        let mut result = compile(
+            &latex,
+            &assets,
+            bundled_engine.clone(),
+            previous,
+            &CANCELLED,
+            &progress,
+        );
+        // Files from an earlier version of the document must never be the cause of a failure.
+        if reused && result.is_err() && !CANCELLED.load(Ordering::Acquire) {
+            result = compile(
+                &latex,
+                &assets,
+                bundled_engine,
+                Vec::new(),
+                &CANCELLED,
+                &progress,
+            );
+        }
+        let (pdf, auxiliary) = result?;
+        *lock_auxiliary() = auxiliary;
+        Ok(Response::new(pdf))
     })
     .await
     .map_err(|_| "No se pudo completar la conversión a PDF.".to_string())?
+}
+
+fn lock_auxiliary() -> std::sync::MutexGuard<'static, Auxiliary> {
+    AUXILIARY
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn read_auxiliary(directory: &Path) -> Auxiliary {
+    AUXILIARY_EXTENSIONS
+        .into_iter()
+        .filter_map(|extension| {
+            fs::read(directory.join("document").with_extension(extension))
+                .ok()
+                .map(|contents| (extension, contents))
+        })
+        .collect()
 }
 
 fn compile(
     latex: &str,
     assets: &[Asset],
     bundled_engine: Option<PathBuf>,
+    previous: Auxiliary,
     cancelled: &AtomicBool,
     progress: &dyn Fn(String),
-) -> Result<Vec<u8>, String> {
+) -> Result<(Vec<u8>, Auxiliary), String> {
     let directory = tempfile::Builder::new()
         .prefix("scribetex-")
         .tempdir()
@@ -138,18 +188,28 @@ fn compile(
         fs::write(root.join(&asset.name), &asset.data)
             .map_err(|_| "No se pudo preparar una imagen del documento.".to_string())?;
     }
+    for (extension, contents) in previous {
+        // Without this file the engine only needs an extra pass.
+        let _ = fs::write(root.join("document").with_extension(extension), contents);
+    }
 
     // Prefer the compact standalone engine; fall back only when it is absent.
     let mut tectonic = Command::new(bundled_engine.unwrap_or_else(|| PathBuf::from("tectonic")));
     tectonic
-        .args(["--untrusted", "--keep-logs", "document.tex"])
+        .args([
+            "--untrusted",
+            "--keep-logs",
+            "--keep-intermediates",
+            "document.tex",
+        ])
         .env("TECTONIC_UNTRUSTED_MODE", "1");
     match run_engine(tectonic, root, cancelled, progress) {
         Ok(()) => {}
         Err(EngineError::Missing) => {
             // Tectonic repeats passes by itself. Tables, bookmarks and the table of
-            // contents need up to three when calling pdflatex directly.
-            for _ in 0..3 {
+            // contents need up to four when calling pdflatex directly.
+            for _ in 0..4 {
+                let before = read_auxiliary(root);
                 let mut pdflatex = Command::new("pdflatex");
                 pdflatex
                     .args([
@@ -165,6 +225,9 @@ fn compile(
                     Ok(()) => {}
                     Err(EngineError::Missing) => return Err("No se encontró el motor PDF. Instala Tectonic y añádelo al PATH, o utiliza una instalación existente de MiKTeX/TeX Live con pdflatex.".into()),
                     Err(EngineError::Failed(message)) => return Err(message),
+                }
+                if !before.is_empty() && before == read_auxiliary(root) {
+                    break;
                 }
             }
         }
@@ -182,7 +245,7 @@ fn compile(
     if !pdf.starts_with(b"%PDF-") {
         return Err("El motor no produjo un archivo PDF válido.".into());
     }
-    Ok(pdf)
+    Ok((pdf, read_auxiliary(root)))
 }
 
 enum EngineError {
@@ -401,14 +464,25 @@ mod tests {
             "tectonic"
         });
         assert!(engine.is_file(), "bundled engine must exist");
-        let pdf = compile(
-            &source,
-            &assets,
-            Some(engine),
-            &AtomicBool::new(false),
-            &|_| {},
-        )
-        .expect("actual desktop backend should compile the serializer document");
+        let run = |previous: Auxiliary| {
+            let started = Instant::now();
+            let result = compile(
+                &source,
+                &assets,
+                Some(engine.clone()),
+                previous,
+                &AtomicBool::new(false),
+                &|_| {},
+            );
+            println!("Converted in {:?}", started.elapsed());
+            result
+        };
+        let (pdf, auxiliary) =
+            run(Vec::new()).expect("actual desktop backend should compile the serializer document");
+        assert!(auxiliary.iter().any(|(extension, _)| *extension == "aux"));
+        let (again, unchanged) = run(auxiliary.clone()).expect("auxiliary files can be reused");
+        assert!(again.starts_with(b"%PDF-"));
+        assert!(unchanged == auxiliary, "a second conversion must be stable");
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(
             pdf.len() > 1024,
