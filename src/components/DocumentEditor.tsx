@@ -31,6 +31,8 @@ export function DocumentEditor() {
   const [settings, setSettings] = useState<DocumentSettings>(defaultSettings);
   const [modified, setModified] = useState(false);
   const [ready, setReady] = useState(false);
+  // Counts loaded documents, so the draft follows them even when nothing else changes.
+  const [revision, setRevision] = useState(0);
   const [zoom, setZoom] = useState(100);
   const [outline, setOutline] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -45,7 +47,7 @@ export function DocumentEditor() {
   const loading = useRef(false);
   const saving = useRef(false);
   // The editor keeps its first callbacks, so they read the latest values from here.
-  const latest = useRef({ settings, insertImages: (_files: File[], _position?: number) => {} });
+  const latest = useRef({ title, settings, insertImages: (_files: File[], _position?: number) => {} });
 
   const editMath = (node: DocumentNode, pos: number) => {
     setMathTarget({ pos, type: node.type.name as MathTarget['type'], latex: node.attrs.latex, templateId: node.attrs.templateId, templateValues: node.attrs.templateValues });
@@ -104,7 +106,7 @@ export function DocumentEditor() {
       editor.view.updateState(EditorState.create({ doc, plugins: editor.state.plugins }));
       editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
     } finally { loading.current = false; }
-    setTitle(document.title); setSettings(document.settings);
+    setTitle(document.title); setSettings(document.settings); setRevision(current => current + 1);
   }, [editor]);
 
   useEffect(() => {
@@ -126,7 +128,7 @@ export function DocumentEditor() {
   const serialize = useCallback(() => editor ? serializeDocument({ title, settings, content: editor.getJSON() }) : '', [editor, title, settings]);
 
   useEffect(() => {
-    // Nothing is written until there is something new, which protects an unreadable draft.
+    // Nothing is written until a document loads or changes, which protects an unreadable draft.
     if (!editor || !ready) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const write = () => {
@@ -135,28 +137,34 @@ export function DocumentEditor() {
     };
     const schedule = () => { clearTimeout(timer); timer = setTimeout(write, 700); };
     const flush = () => { if (timer !== undefined) write(); };
-    if (modified || editor.state.doc.textContent) schedule();
+    if (modified || revision) schedule();
     editor.on('update', schedule);
     document.addEventListener('visibilitychange', flush);
     window.addEventListener('pagehide', flush);
     return () => { clearTimeout(timer); editor.off('update', schedule); document.removeEventListener('visibilitychange', flush); window.removeEventListener('pagehide', flush); };
-  }, [editor, ready, serialize, modified]);
+  }, [editor, ready, serialize, modified, revision]);
 
   useEffect(() => { void platform.setModified(modified).catch(() => {}); }, [modified]);
   useEffect(() => { document.title = `${modified ? '• ' : ''}${title || untitled} — ScribeTex`; }, [title, modified]);
 
   const changeSettings = (change: Partial<DocumentSettings>) => { setSettings(current => ({ ...current, ...change })); setModified(true); };
 
-  /** Resolves to true only when the document really is in a file. */
+  /** Tells whether the document is still exactly as it was when this was called. */
+  function snapshot(): () => boolean {
+    const doc = editor?.state.doc, before = latest.current;
+    return () => !!doc && !!editor?.state.doc.eq(doc) && latest.current.title === before.title && latest.current.settings === before.settings;
+  }
+  /** Resolves to true only when everything in the editor, as it is now, is in a file. */
   async function save(saveAs = false): Promise<boolean> {
     if (!editor || saving.current) return false;
     saving.current = true;
-    const doc = editor.state.doc;
+    const unchanged = snapshot();
     try {
       const name = await platform.saveDocument(serialize(), safeFileName(title), saveAs);
       if (!name) return false;
       // Typing may continue while the native dialog is open.
-      if (editor.state.doc.eq(doc)) setModified(false);
+      if (!unchanged()) { setMessage(`Guardado: ${name}. Hay cambios posteriores sin guardar.`); return false; }
+      setModified(false);
       if (title === untitled || !title.trim()) setTitle(nameToTitle(name));
       setMessage(`Guardado: ${name}`);
       return true;
@@ -166,18 +174,26 @@ export function DocumentEditor() {
   const guard = (run: () => void) => { if (modified) setPending({ run }); else run(); };
   const create = () => guard(() => {
     load({ title: untitled, settings: defaultSettings, content: emptyDocument });
-    setModified(false); void platform.closeDocument(); void saveDraft({ document: serializeDocument({ title: untitled, settings: defaultSettings, content: emptyDocument }), modified: false }).catch(() => {});
+    setModified(false); void platform.closeDocument();
     setMessage('Documento nuevo.'); editor?.view.focus();
   });
   const open = () => guard(() => void (async () => {
+    const fail = (error: unknown) => setFailure({ title: 'No se pudo abrir el documento', message: 'El documento actual no ha cambiado.', details: errorText(error) });
     try {
+      const unchanged = snapshot();
       const file = await platform.openDocument();
       if (!file) return;
       const opened = parseDocument(file.contents);
-      load({ ...opened, title: opened.title === untitled ? nameToTitle(file.name) : opened.title });
-      await platform.acceptOpenedDocument();
-      setModified(false); setMessage(`Abierto: ${file.name}`);
-    } catch (error) { setFailure({ title: 'No se pudo abrir el documento', message: 'El documento actual no ha cambiado.', details: errorText(error) }); }
+      const apply = async () => {
+        try {
+          load({ ...opened, title: opened.title === untitled ? nameToTitle(file.name) : opened.title });
+          setModified(false); setMessage(`Abierto: ${file.name}`);
+          await platform.acceptOpenedDocument();
+        } catch (error) { fail(error); }
+      };
+      // The document may have been edited while the file picker was open.
+      if (unchanged()) await apply(); else setPending({ run: () => void apply() });
+    } catch (error) { fail(error); }
   })());
 
   async function insertImages(files: File[], position?: number) {
@@ -192,7 +208,7 @@ export function DocumentEditor() {
       setMessage(files.length === 1 ? 'Imagen insertada.' : `${files.length} imágenes insertadas.`);
     } catch (error) { setMessage(errorText(error)); }
   }
-  latest.current = { settings, insertImages: (files, position) => void insertImages(files, position) };
+  latest.current = { title, settings, insertImages: (files, position) => void insertImages(files, position) };
 
   async function exportTex() {
     if (!editor) return;
@@ -234,7 +250,7 @@ export function DocumentEditor() {
       const actions: Record<string, () => void> = { s: () => void save(event.shiftKey), o: open, n: create, p: () => void preview(), f: () => setFinding(true), h: () => setFinding(true), k: () => setPanel('link') };
       if (!actions[key] || (event.shiftKey && key !== 's')) return;
       event.preventDefault();
-      if (!modal) actions[key]();
+      if (!modal && ready) actions[key]();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -242,7 +258,8 @@ export function DocumentEditor() {
 
   const page = pageSize(settings);
   const paperStyle = { width: `${page.width}mm`, minHeight: `${page.height}mm`, padding: `${settings.margin}mm`, '--line-spacing': settings.lineSpacing } as CSSProperties;
-  return <div className="word-app">
+  // Recovering the draft replaces the document, so nothing can be edited until it finishes.
+  return <div className="word-app" inert={!ready}>
     <header className="titlebar"><span className="brand" aria-hidden="true">S</span><button aria-label="Guardar documento" title="Guardar (Ctrl+S)" onClick={() => void save()}>▣</button><span className="title-divider"/>
       <input aria-label="Nombre del documento" value={title} onChange={event => { setTitle(event.target.value); setModified(true); }}/><span className="save-state">{modified ? 'Sin guardar' : ''}</span><span className="app-name">ScribeTex</span>
       {busy && <button className="cancel-button" onClick={() => void platform.cancelPdf()}>Cancelar</button>}
