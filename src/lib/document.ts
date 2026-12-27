@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/react';
+import { normalizeSources, type CitationStyle, type Source } from './sources';
 
 export const margins = [15, 20, 25, 30] as const;
 export const lineSpacings = [1, 1.15, 1.5, 2] as const;
@@ -15,10 +16,26 @@ export type DocumentSettings = {
   pageNumbers: boolean;
   numberedHeadings: boolean;
   toc: boolean;
+  header: string;
+  footer: string;
+  listOfFigures: boolean;
+  listOfTables: boolean;
+  cover: boolean;
+  subtitle: string;
+  author: string;
+  institution: string;
+  coverDate: string;
+  watermark: string;
+  citationStyle: CitationStyle;
+  sources: Source[];
 };
+/** Longer lines would not fit in the margin of an A4 page. */
+export const maxRunningText = 80;
+export const maxWatermark = 24;
 
 export const defaultSettings: DocumentSettings = {
-  margin: 25, paper: 'a4', landscape: false, lineSpacing: 1, pageNumbers: true, numberedHeadings: false, toc: false,
+  margin: 25, paper: 'a4', landscape: false, lineSpacing: 1, pageNumbers: true, numberedHeadings: false, toc: false, header: '', footer: '',
+  listOfFigures: false, listOfTables: false, cover: false, subtitle: '', author: '', institution: '', coverDate: '', watermark: '', citationStyle: 'author-year', sources: [],
 };
 
 export const untitled = 'Documento sin título';
@@ -27,7 +44,8 @@ export type ScribeDocument = { title: string; settings: DocumentSettings; conten
 /** Files are untrusted input: keep only known values and fall back to the defaults. */
 export function normalizeSettings(value: unknown): DocumentSettings {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-  const flag = (key: 'landscape' | 'pageNumbers' | 'numberedHeadings' | 'toc') => typeof raw[key] === 'boolean' ? raw[key] as boolean : defaultSettings[key];
+  const flag = (key: 'landscape' | 'pageNumbers' | 'numberedHeadings' | 'toc' | 'listOfFigures' | 'listOfTables' | 'cover') => typeof raw[key] === 'boolean' ? raw[key] as boolean : defaultSettings[key];
+  const line = (key: 'header' | 'footer' | 'subtitle' | 'author' | 'institution' | 'coverDate' | 'watermark', limit = 200) => typeof raw[key] === 'string' ? (raw[key] as string).replace(/\s+/g, ' ').slice(0, limit) : '';
   return {
     margin: (margins as readonly unknown[]).includes(raw.margin) ? raw.margin as number : defaultSettings.margin,
     paper: raw.paper === 'letter' ? 'letter' : 'a4',
@@ -36,6 +54,18 @@ export function normalizeSettings(value: unknown): DocumentSettings {
     pageNumbers: flag('pageNumbers'),
     numberedHeadings: flag('numberedHeadings'),
     toc: flag('toc'),
+    header: line('header', maxRunningText),
+    footer: line('footer', maxRunningText),
+    listOfFigures: flag('listOfFigures'),
+    listOfTables: flag('listOfTables'),
+    cover: flag('cover'),
+    subtitle: line('subtitle'),
+    author: line('author'),
+    institution: line('institution'),
+    coverDate: line('coverDate'),
+    watermark: line('watermark', maxWatermark),
+    citationStyle: raw.citationStyle === 'numeric' ? 'numeric' : 'author-year',
+    sources: normalizeSources(raw.sources),
   };
 }
 

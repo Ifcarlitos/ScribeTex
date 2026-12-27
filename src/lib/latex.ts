@@ -1,6 +1,8 @@
 import type { JSONContent } from '@tiptap/react';
 import { normalizeSettings, papers, type DocumentSettings } from './document';
 import { normalizeMath, validateMath } from './math';
+import { buildBibliography, validId, type Bibliography } from './sources';
+import { theoremKind, theoremKinds } from './theorems';
 
 const reserved: Record<string, string> = {
   '\\': '\\textbackslash{}', '{': '\\{', '}': '\\}', '$': '\\$', '&': '\\&', '#': '\\#', '%': '\\%', '_': '\\_',
@@ -26,7 +28,9 @@ const subscripts = '₀₁₂₃₄₅₆₇₈₉';
 
 export type Asset = { name: string; /** Base64 without the data: prefix. */ data: string };
 export type LatexProject = { latex: string; assets: Asset[]; warnings: string[] };
-type Context = { assets: Map<string, Asset>; warnings: Set<string>; missing: Set<string>; settings: DocumentSettings; inTable: boolean; centered: boolean };
+type Context = { assets: Map<string, Asset>; warnings: Set<string>; missing: Set<string>; settings: DocumentSettings; inTable: boolean; centered: boolean; /** Notes waiting for the end of the current table. */ footnotes: string[] | null; /** A table header printed again on later pages must not count or define anything twice. */ repeated?: boolean; targets: Map<string, RefTarget>; bibliography: Bibliography; hasBibliography: boolean };
+/** `name` precedes the number; an element without a number is referred to by its title. */
+type RefTarget = { name: string; numbered: boolean; title: string };
 
 function renderText(source: string, context: Context, code = false): string {
   const text = Array.from(source.normalize('NFC'), char => {
@@ -81,16 +85,19 @@ function escapeUrl(url: string): string {
 }
 
 // Applied from the inside out: ulem can only break lines when nothing else boxes its text.
-const markOrder = ['underline', 'strike', 'code', 'italic', 'bold', 'subscript', 'superscript', 'textStyle', 'link'];
+const markOrder = ['highlight', 'underline', 'strike', 'code', 'italic', 'bold', 'subscript', 'superscript', 'textStyle', 'link'];
 const markCommands: Record<string, string> = { bold: 'textbf', italic: 'textit', underline: 'uline', strike: 'sout', code: 'texttt', superscript: 'textsuperscript', subscript: 'textsubscript' };
 
 function renderMarkedText(node: JSONContent, context: Context): string {
   const marks = [...node.marks ?? []].sort((a, b) => markOrder.indexOf(a.type) - markOrder.indexOf(b.type));
   let text = renderText(node.text ?? '', context, marks.some(mark => mark.type === 'code'));
-  const both = marks.some(mark => mark.type === 'underline') && marks.some(mark => mark.type === 'strike');
-  if (both) text = `\\scribeulinesout{${text}}`;
+  const under = marks.some(mark => mark.type === 'underline'), strike = marks.some(mark => mark.type === 'strike'), highlight = marks.find(mark => mark.type === 'highlight');
+  // One command draws all the lines: nested ones would keep the text from breaking.
+  const combined = !!highlight || (under && strike);
+  if (highlight) text = `\\scribehighlight{${(hexColor(highlight.attrs?.color) ?? 'fff176').toUpperCase()}}{${under ? '\\scribeunder' : ''}${strike ? '\\scribestrike' : ''}}{${text}}`;
+  else if (combined) text = `\\scribeulinesout{${text}}`;
   for (const mark of marks) {
-    if (both && (mark.type === 'underline' || mark.type === 'strike')) continue;
+    if (mark.type === 'highlight' || (combined && (mark.type === 'underline' || mark.type === 'strike'))) continue;
     const attrs = mark.attrs ?? {};
     if (mark.type === 'textStyle') {
       if (attrs.fontFamily) text = `{\\${families[fontCategory(attrs.fontFamily)]} ${text}}`;
@@ -112,6 +119,10 @@ function renderMarkedText(node: JSONContent, context: Context): string {
   return text;
 }
 
+/** Paragraph indentation in the editor and the PDF. */
+export const indentStep = 10;
+export const maxIndent = 8;
+
 const isEmptyParagraph = (node: JSONContent) => node.type === 'paragraph' && !node.content?.length;
 const plainText = (node: JSONContent): string => node.type === 'text' ? node.text ?? '' : node.type === 'hardBreak' ? ' ' : (node.content ?? []).map(plainText).join('');
 
@@ -120,8 +131,43 @@ function headingLabel(node: JSONContent, context: Context): string {
   return (node.content ?? []).map(child => {
     if (child.type === 'text') return renderText(child.text ?? '', context);
     if (child.type === 'inlineMath') return `\\texorpdfstring{${render(child, context)}}{${renderText(String(child.attrs?.latex ?? '').replace(/[\\{}]/g, ''), context)}}`;
-    return ' ';
+    if (child.type === 'citation') return renderText(citationText(child, context), context);
+    if (child.type === 'crossRef') return referenceText(child, context);
+    return child.type === 'footnote' ? '' : ' ';
   }).join('').trim();
+}
+
+const label = (node: JSONContent, context: Context) => validId(node.attrs?.refId) && !context.repeated ? `\\label{${node.attrs.refId}}` : '';
+const captionOf = (node: JSONContent) => String(node.attrs?.caption ?? '').trim();
+/** A formula with its own \tag keeps it instead of being counted. */
+const isNumbered = (node: JSONContent) => !!node.attrs?.numbered && !/\\tag/.test(String(node.attrs.latex));
+const citationText = (node: JSONContent, context: Context) => context.bibliography.cite(citedSources(node), String(node.attrs?.locator ?? ''));
+const citedSources = (node: JSONContent): string[] => Array.isArray(node.attrs?.sources) ? node.attrs.sources.filter(validId) : [];
+
+function referenceText(node: JSONContent, context: Context): string {
+  const id = node.attrs?.target, target = validId(id) ? context.targets.get(id) : undefined;
+  if (!target) { context.warnings.add('Hay una referencia a un elemento que ya no existe. Aparece como [?].'); return '[?]'; }
+  if (!target.numbered) return renderText(target.title, context);
+  return target.name === '()' ? `(\\ref*{${id}})` : `${target.name ? `${target.name}~` : ''}\\ref*{${id}}`;
+}
+
+/** References can point forward, so everything they need is read before rendering. */
+function collect(document: JSONContent, settings: DocumentSettings) {
+  const targets = new Map<string, RefTarget>(), cited: string[] = [];
+  let hasBibliography = false;
+  const visit = (node: JSONContent, inTable: boolean) => {
+    const id = node.attrs?.refId, add = (name: string, numbered = true, title = '') => { if (validId(id)) targets.set(id, { name, numbered, title }); };
+    if (node.type === 'heading' && node.content?.length && !inTable) add('', settings.numberedHeadings && Number(node.attrs?.level) <= 3, plainText(node).trim() || 'Título');
+    else if (node.type === 'image' && captionOf(node)) add('Figura');
+    else if (node.type === 'table' && captionOf(node)) add('Tabla');
+    else if (node.type === 'blockMath' && isNumbered(node)) add('()');
+    else if (node.type === 'theorem' && theoremKinds[theoremKind(node.attrs?.kind)].numbered) add(theoremKinds[theoremKind(node.attrs?.kind)].name);
+    else if (node.type === 'citation') cited.push(...citedSources(node));
+    else if (node.type === 'bibliography') hasBibliography = true;
+    node.content?.forEach(child => visit(child, inTable || node.type === 'table'));
+  };
+  visit(document, false);
+  return { targets, hasBibliography, bibliography: buildBibliography(settings.sources, cited, settings.citationStyle), cites: cited.length > 0 };
 }
 
 const alignments: Record<string, string> = { left: 'raggedright', center: 'centering', right: 'raggedleft', justify: 'justifying' };
@@ -160,12 +206,13 @@ function renderTable(node: JSONContent, context: Context): string {
   const widthOf = (ratio: number) => `\\dimexpr ${ratio.toFixed(4)}\\linewidth-2\\tabcolsep-2\\arrayrulewidth\\relax`;
   const column = (ratio: number) => `>{\\raggedright\\arraybackslash}p{${widthOf(ratio)}}|`;
 
-  const inner = { ...context, inTable: true };
+  const notes: string[] = [];
+  const inner = { ...context, inTable: true, footnotes: notes };
   const isHeader = (slot: Slot) => slot.cell?.type === 'tableHeader';
   let headerRows = 0;
   while (headerRows < rows.length && grid[headerRows].every(slot => isHeader(slot) && slot.rowspan === 1)) headerRows++;
 
-  const body = grid.map((row, r) => {
+  const renderRows = (rows: Slot[][], inner: Context) => rows.map((row, r) => {
     const cells: string[] = [];
     let extraLines = 0;
     for (let c = 0; c < cols; c += row[c].colspan) {
@@ -199,10 +246,19 @@ function renderTable(node: JSONContent, context: Context): string {
       rule = parts.join('');
     }
     const end = `\\\\${rule === '\\hline' ? '' : '*'}${extraLines > 0 ? `[${extraLines}\\normalbaselineskip]` : ''}`;
-    const head = headerRows < rows.length && r === headerRows - 1 ? '\\endhead\n' : '';
-    return `${cells.join(' & ')} ${end}\n${rule}\n${head}`;
-  }).join('');
-  return `\\begin{longtable}{|${ratios.map(column).join('')}}\n\\hline\n${body}\\end{longtable}\n`;
+    return `${cells.join(' & ')} ${end}\n${rule}\n`;
+  });
+  const lines = renderRows(grid, inner);
+  const caption = captionOf(node);
+  // The caption belongs to the first page only; the header row is printed on all of them.
+  const title = caption ? `\\caption{${renderText(caption, context)}}${label(node, context)}\\\\*\n` : '';
+  if (headerRows && headerRows < rows.length) {
+    const again = caption ? `\\endfirsthead\n\\hline\n${renderRows(grid.slice(0, headerRows), { ...context, inTable: true, repeated: true }).join('')}` : '';
+    lines[headerRows - 1] += `${again}\\endhead\n`;
+  }
+  // Merged and repeated cells swallow \footnote, so the notes are written after the table.
+  const after = notes.length ? `\\addtocounter{footnote}{-${notes.length}}\n${notes.map(note => `\\stepcounter{footnote}\\footnotetext{${note}}\n`).join('')}` : '';
+  return `\\begin{longtable}{|${ratios.map(column).join('')}}\n${title}\\hline\n${lines.join('')}\\end{longtable}\n${caption ? '' : '\\addtocounter{table}{-1}\n'}${after}`;
 }
 
 function render(node: JSONContent, context: Context): string {
@@ -220,6 +276,8 @@ function render(node: JSONContent, context: Context): string {
       // An empty paragraph is a visible blank line in the editor, except as filler in a cell.
       if (isEmptyParagraph(node)) return context.inTable ? '' : '\\leavevmode\\par\n\n';
       const value = children({ ...context, centered: align === 'centering' || align === 'raggedleft' });
+      const indent = Math.min(maxIndent, Math.max(0, Math.trunc(Number(node.attrs?.indent) || 0)));
+      if (indent && !context.inTable) return `{${align ? `\\${align}` : ''}\\advance\\leftskip by ${indent * indentStep}mm\\relax ${value}\\par}\n\n`;
       return align ? `{\\${align} ${value}\\par}\n\n` : `${value}\n\n`;
     }
     case 'heading': {
@@ -230,13 +288,17 @@ function render(node: JSONContent, context: Context): string {
       const commands = ['section', 'subsection', 'subsubsection', 'paragraph', 'subparagraph', 'subparagraph'];
       const command = commands[Math.min(6, Math.max(1, Number(node.attrs?.level) || 1)) - 1];
       const section = `\\${command}[{${headingLabel(node, context)}}]{${title}}`;
-      return align ? `\\gdef\\scribealign{\\${align}}${section}\\gdef\\scribealign{}\n\n` : `${section}\n\n`;
+      // Without a number there is no anchor to link to.
+      const anchor = label(node, context) && `${context.settings.numberedHeadings && Number(node.attrs?.level) <= 3 ? '' : '\\phantomsection'}${label(node, context)}`;
+      return align ? `\\gdef\\scribealign{\\${align}}${section}${anchor}\\gdef\\scribealign{}\n\n` : `${section}${anchor}\n\n`;
     }
     case 'bulletList': return `\\begin{itemize}\n${children()}\\end{itemize}\n`;
     case 'orderedList': {
       const start = Math.trunc(Number(node.attrs?.start ?? 1)) || 1;
       return `\\begin{enumerate}[start=${start}]\n${children()}\\end{enumerate}\n`;
     }
+    case 'taskList': return `\\begin{itemize}\n${children()}\\end{itemize}\n`;
+    case 'taskItem': return `\\item[\\ensuremath{${node.attrs?.checked ? '\\boxtimes' : '\\square'}}]\\relax ${children()}\n`;
     // \relax keeps a leading "[" in the text from being read as an optional argument.
     case 'listItem': return `\\item\\relax ${children()}\n`;
     case 'hardBreak': return context.centered ? '\\leavevmode\\\\{}\n' : '\\leavevmode\\newline{}\n';
@@ -262,19 +324,73 @@ function render(node: JSONContent, context: Context): string {
       }
       const width = Math.min(100, Math.max(5, Number(node.attrs?.widthPercent) || 90)) / 100;
       const align = alignments[node.attrs?.align] ?? 'raggedright';
-      return `{\\${align}\\includegraphics[width=${width}\\linewidth,height=0.9\\textheight,keepaspectratio]{${asset.name}}\\par}\n\n`;
+      const caption = context.repeated ? '' : renderText(captionOf(node), context);
+      const picture = `\\includegraphics[width=${width}\\linewidth,height=${caption ? 0.8 : 0.9}\\textheight,keepaspectratio]{${asset.name}}`;
+      if (!caption) return `{\\${align}${picture}\\par}\n\n`;
+      // The box keeps the caption on the same page as its picture.
+      return `{\\captionsetup{justification=${align},singlelinecheck=false}\\noindent\\begin{minipage}{\\linewidth}\\${align}${picture}\\par\\captionof{figure}{${caption}}${label(node, context)}\\end{minipage}\\par}\n\n`;
+    }
+    case 'footnote': {
+      const note = renderText(String(node.attrs?.text ?? '').replace(/\s+/g, ' ').trim(), context);
+      if (!note || context.repeated) return '';
+      if (!context.footnotes) return `\\footnote{${note}}`;
+      context.footnotes.push(note);
+      return '\\footnotemark{}';
     }
     case 'inlineMath': case 'blockMath': {
       let latex: string;
       try { latex = validateMath(String(node.attrs?.latex ?? ''), node.type === 'blockMath').latex; }
       catch (error) { throw Error(`Revisa la ecuación «${String(node.attrs?.latex ?? '').slice(0, 60)}» antes de exportar. ${error instanceof Error ? error.message : String(error)}`); }
+      if (node.type === 'blockMath' && isNumbered(node) && !context.repeated) return `\\begin{equation}${label(node, context)}${latex}\\end{equation}\n`;
       return node.type === 'inlineMath' ? `\\(${latex}\\)` : `\\[${latex}\\]\n`;
+    }
+    case 'crossRef': {
+      const text = referenceText(node, context);
+      return text === '[?]' ? text : `\\hyperref[${node.attrs?.target}]{${text}}`;
+    }
+    case 'citation': {
+      const text = renderText(citationText(node, context), context);
+      const known = context.bibliography.entries.find(entry => citedSources(node).includes(entry.source.id));
+      if (!known) context.warnings.add('Hay una cita cuya fuente se ha eliminado.');
+      return known && context.hasBibliography ? `\\hyperlink{cite-${known.source.id}}{${text}}` : text;
+    }
+    case 'bibliography': return `${context.bibliography.entries.map(({ source, segments }) => {
+      const text = segments.map(segment => {
+        const href = segment.url && safeLink(segment.url);
+        // Long addresses may break after their separators.
+        const value = segment.url ? segment.text.split(/(?<=[/._?&=-])/).map(part => renderText(part, context)).join('\\allowbreak{}') : renderText(segment.text, context);
+        return href ? `\\href{${escapeUrl(href)}}{${value}}` : segment.italic ? `\\textit{${value}}` : value;
+      }).join('');
+      return `{\\raggedright\\hangindent=10mm\\hangafter=1\\relax\\hypertarget{cite-${source.id}}{}${text}\\par}\n`;
+    }).join('')}\n`;
+    case 'theorem': {
+      const kind = theoremKind(node.attrs?.kind), title = renderText(String(node.attrs?.title ?? '').trim(), context);
+      return `\\begin{scribe${kind}}${title ? `[{${title}}]` : ''}${label(node, context)}\\relax\n${children().trimEnd()}\\end{scribe${kind}}\n\n`;
     }
     default: throw Error(`Contenido todavía no exportable: ${node.type}`);
   }
 }
 
-function preamble(settings: DocumentSettings, title: string): string {
+function pageStyle(settings: DocumentSettings, header: string, footer: string): string {
+  if (!header && !footer) return `\\pagestyle{${settings.pageNumbers ? 'plain' : 'empty'}}`;
+  const number = settings.pageNumbers ? `\\fancyfoot[${footer ? 'R' : 'C'}]{\\thepage}` : '';
+  return `\\usepackage{fancyhdr}\n\\pagestyle{fancy}\n\\fancyhf{}\n\\renewcommand{\\headrulewidth}{0pt}\n\\fancyhead[C]{${header}}\n\\fancyfoot[${settings.pageNumbers ? 'L' : 'C'}]{${footer}}${number}`;
+}
+
+const theoremSetup = `\\newtheoremstyle{scribeupright}{}{}{\\normalfont}{}{\\bfseries}{.}{0.5em}{}
+\\newtheoremstyle{scribeitalic}{}{}{\\itshape}{}{\\bfseries}{.}{0.5em}{}
+${Object.entries(theoremKinds).filter(([kind]) => kind !== 'proof').map(([kind, { name, numbered, italic }]) => `\\theoremstyle{scribe${italic ? 'italic' : 'upright'}}\\newtheorem${numbered ? '' : '*'}{scribe${kind}}{${name}}`).join('\n')}
+\\newenvironment{scribeproof}[1][]{\\begin{proof}[${theoremKinds.proof.name}\\if\\relax\\detokenize{#1}\\relax\\else\\ (#1)\\fi]}{\\end{proof}}`;
+
+function coverPage(settings: DocumentSettings, title: string, context: Context): string {
+  if (!settings.cover) return '';
+  const line = (key: 'subtitle' | 'author' | 'institution' | 'coverDate', size: string) => settings[key].trim() ? `{\\${size} ${renderText(settings[key].trim(), context)}\\par}\\vspace{3mm}\n` : '';
+  return `\\hypersetup{pageanchor=false}\n\\begin{titlepage}\n\\centering\n\\vspace*{0.2\\textheight}\n{\\color{scribeheading}\\fontsize{30}{37}\\selectfont ${title || '\\mbox{}'}\\par}\n\\vspace{8mm}\n${line('subtitle', 'Large')}\\vfill\n${line('author', 'large')}${line('institution', 'normalsize')}${line('coverDate', 'normalsize')}\\end{titlepage}\n\\hypersetup{pageanchor=true}\n`;
+}
+
+function preamble(settings: DocumentSettings, title: string, header: string, footer: string, context: Context): string {
+  const lists = [settings.toc && '\\tableofcontents\n', settings.listOfFigures && '\\listoffigures\n', settings.listOfTables && '\\listoftables\n'].filter(Boolean).join('');
+  const author = renderText(settings.author.trim(), context), watermark = renderText(settings.watermark.trim(), context);
   return `\\documentclass[12pt,${papers[settings.paper].option}]{article}
 \\usepackage{iftex}
 % Tectonic, XeTeX and LuaTeX read Unicode directly; legacy encodings would corrupt characters such as ¿.
@@ -283,22 +399,23 @@ function preamble(settings: DocumentSettings, title: string): string {
   \\usepackage[T1]{fontenc}
 \\fi
 \\usepackage{lmodern}
-\\usepackage[spanish,es-noshorthands,es-nodecimaldot]{babel}
-\\usepackage[margin=${settings.margin}mm${settings.landscape ? ',landscape' : ''}]{geometry}
+\\usepackage[spanish,es-noshorthands,es-nodecimaldot,es-tabla]{babel}
+\\usepackage[margin=${settings.margin}mm,headheight=15pt,headsep=12pt${settings.landscape ? ',landscape' : ''}]{geometry}
 \\usepackage[normalem]{ulem}
 \\usepackage{array,longtable,multirow}
 \\usepackage{enumitem}
 \\usepackage{graphicx}
+\\usepackage{caption}
 \\usepackage{xcolor}
 \\usepackage{ragged2e}
-\\usepackage{amsmath,amssymb}
+\\usepackage{amsmath,amssymb,amsthm}
 \\usepackage{parskip}
 \\usepackage{setspace}
 \\usepackage{titlesec}
 \\usepackage[unicode]{hyperref}
 \\definecolor{scribeheading}{HTML}{235A86}
 \\definecolor{scribelink}{HTML}{235AA2}
-\\hypersetup{colorlinks=true,linkcolor=black,urlcolor=scribelink,pdftitle={${title}}}
+\\hypersetup{colorlinks=true,linkcolor=black,urlcolor=scribelink,pdftitle={${title}}${author ? `,pdfauthor={${author}}` : ''}}
 \\newcommand{\\scribealign}{}
 \\setlength{\\JustifyingParindent}{0pt}
 \\titleformat{\\section}{\\scribealign\\color{scribeheading}\\fontsize{24}{29}\\selectfont}{\\thesection}{0.6em}{}
@@ -309,6 +426,13 @@ function preamble(settings: DocumentSettings, title: string): string {
 \\titlespacing*{\\paragraph}{0pt}{2ex}{0.5ex}
 \\titlespacing*{\\subparagraph}{0pt}{2ex}{0.5ex}
 \\newcommand{\\scribeulinesout}{\\bgroup\\markoverwith{\\rlap{\\rule[-0.5ex]{2pt}{0.4pt}}\\rule[0.55ex]{2pt}{0.4pt}}\\ULon}
+\\newcommand{\\scribeunder}{\\rlap{\\rule[-0.5ex]{2pt}{0.4pt}}}
+\\newcommand{\\scribestrike}{\\rlap{\\rule[0.55ex]{2pt}{0.4pt}}}
+\\newcommand{\\scribehighlight}[2]{\\bgroup\\markoverwith{\\rlap{\\textcolor[HTML]{#1}{\\rule[-0.65ex]{2.2pt}{2.7ex}}}#2\\rule{2pt}{0pt}}\\ULon}
+${theoremSetup}
+\\setlength{\\LTcapwidth}{\\linewidth}
+% Tables without a caption are not counted, but every link needs its own destination.
+\\makeatletter\\renewcommand{\\theHtable}{\\arabic{LT@tables}}\\makeatother
 \\setcounter{secnumdepth}{${settings.numberedHeadings ? 3 : 0}}
 \\setcounter{tocdepth}{3}
 \\setlistdepth{20}
@@ -318,17 +442,20 @@ function preamble(settings: DocumentSettings, title: string): string {
 \\setlist[enumerate]{label=\\arabic*.}
 \\renewcommand{\\arraystretch}{1.25}
 \\setstretch{${settings.lineSpacing}}
-\\pagestyle{${settings.pageNumbers ? 'plain' : 'empty'}}
+${pageStyle(settings, header, footer)}${watermark ? `\n\\AddToHook{shipout/background}{\\put(0.5\\paperwidth,-0.5\\paperheight){\\makebox(0,0){\\rotatebox{50}{\\textcolor[gray]{0.88}{\\normalfont\\sffamily\\fontsize{70}{70}\\selectfont ${watermark}}}}}}` : ''}
 \\begin{document}
-${settings.toc ? '\\tableofcontents\n\\newpage\n' : ''}`;
+${coverPage(settings, title, context)}${lists && `${lists}\\newpage\n`}`;
 }
 
 export function toLatexProject(document: JSONContent, options: Partial<DocumentSettings> & { title?: string } = {}): LatexProject {
   const settings = normalizeSettings(options);
-  const context: Context = { assets: new Map(), warnings: new Set(), missing: new Set(), settings, inTable: false, centered: false };
+  const { cites, ...references } = collect(document, settings);
+  const context: Context = { ...references, assets: new Map(), warnings: new Set(), missing: new Set(), settings, inTable: false, centered: false, footnotes: null };
   const body = render(document, context);
+  if (cites && !references.hasBibliography) context.warnings.add('El documento tiene citas, pero no la lista de fuentes. Añádela en Referencias → Bibliografía.');
+  const header = renderText(settings.header, context), footer = renderText(settings.footer, context);
   const title = renderText(options.title ?? '', { ...context, missing: new Set() });
   if (context.missing.size) context.warnings.add(`La fuente del PDF no incluye estos caracteres y se muestran como [?]: ${[...context.missing].slice(0, 20).join(' ')}`);
   // An empty document still needs one page for the engine to produce a PDF.
-  return { latex: `${preamble(settings, title)}${body || '\\mbox{}\n'}\\end{document}\n`, assets: [...context.assets.values()], warnings: [...context.warnings] };
+  return { latex: `${preamble(settings, title, header, footer, context)}${body || '\\mbox{}\n'}\\end{document}\n`, assets: [...context.assets.values()], warnings: [...context.warnings] };
 }

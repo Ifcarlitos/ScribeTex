@@ -14,6 +14,8 @@ The original ScribeTex code is distributed under the MIT license in `LICENSE`. D
 | base64 (Rust) | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
 | Tectonic 0.17.0 | MIT for Tectonic; derived components have additional licenses | https://github.com/tectonic-typesetting/tectonic |
 | KaTeX | MIT | https://github.com/KaTeX/KaTeX |
+| Mammoth and its dependencies | BSD-2-Clause and MIT | https://github.com/mwilliamson/mammoth.js |
+| JSZip and pako | MIT; pako also Zlib | https://github.com/Stuk/jszip |
 | PDF.js | Apache-2.0 | https://github.com/mozilla/pdf.js |
 | Floating UI | MIT | https://github.com/floating-ui/floating-ui |
 | Tailwind CSS | MIT | https://github.com/tailwindlabs/tailwindcss |
