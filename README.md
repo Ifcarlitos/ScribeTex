@@ -42,7 +42,7 @@ Los tamaños son aproximados para la versión 0.2.0. Cada entrega incluye un arc
 
 > Esta lista describe el código de la rama actual. Consulta el [historial de cambios](CHANGELOG.md) para saber qué incluye la versión publicada.
 
-- Cinta con **Archivo, Inicio, Insertar, Disposición y Vista**.
+- Cinta con **Archivo, Inicio, Insertar, Disposición, Referencias y Vista**.
 - Negrita, cursiva, subrayado, tachado, superíndice, subíndice, tamaños, colores y familias tipográficas.
 - Títulos, listas, citas, código, enlaces, alineación, historial y navegación por encabezados.
 - Buscar y reemplazar sin distinguir mayúsculas ni acentos.
@@ -76,7 +76,7 @@ Los tamaños son aproximados para la versión 0.2.0. Cada entrega incluye un arc
 - El modo LaTeX admite un subconjunto matemático compartido por KaTeX y la exportación con amsmath. No admite documentos completos, paquetes, macros propias ni comandos que lean archivos.
 - No se exportan tablas dentro de otras tablas; la aplicación muestra un aviso.
 - La fuente del PDF cubre los alfabetos latinos, el griego y símbolos habituales. Otros caracteres, como los emojis o el chino, aparecen como `[?]` con un aviso.
-- No hay importación o exportación DOCX, colaboración en tiempo real, comentarios ni control de cambios.
+- La importación de Word omite comentarios, gráficos, diagramas e imágenes EMF, con un aviso. No hay exportación DOCX, colaboración en tiempo real, comentarios ni control de cambios.
 - El autoguardado local no sustituye una copia del archivo `.scribetex`.
 
 Consulta las mejoras previstas en [ROADMAP.md](ROADMAP.md).
@@ -115,6 +115,8 @@ La [compilación de referencia de 0.1.0](https://github.com/Ifcarlitos/ScribeTex
 En Windows también se han probado manualmente la instalación, la generación, la previsualización y la descarga del PDF. La interfaz de macOS y Linux todavía no se ha revisado manualmente.
 
 La versión 0.2.0 amplía las fórmulas e incluye 33 pruebas del serializador y del editor matemático. Su prueba PDF incluye integrales, sumatorios, límites, matrices, sistemas y funciones por tramos. La [compilación de 0.2.0](https://github.com/Ifcarlitos/ScribeTex/actions/runs/42688143937) ha generado los instaladores de las cuatro variantes y superado sus pruebas PDF.
+
+La versión 0.3.0 se comprueba con 65 pruebas del serializador, los documentos y las fórmulas, 23 recorridos por la interfaz en Chromium y 5 pruebas del backend. La [compilación previa a la versión](https://github.com/Ifcarlitos/ScribeTex/actions/runs/52120075205) superó las pruebas PDF y generó los instaladores en las cuatro variantes.
 
 ## Colaborar
 
