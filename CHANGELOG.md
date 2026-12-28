@@ -1,6 +1,6 @@
 # Historial de cambios
 
-## Sin publicar
+## 0.3.0 — 2026-12-28
 
 ### Corregido
 
@@ -40,6 +40,12 @@
 - Escribir en documentos muy largos es más fluido.
 - El PDF usa los mismos colores, tamaños de título y separación de párrafos que el editor.
 - El borrador se guarda en IndexedDB y admite documentos con muchas imágenes. Los borradores anteriores se conservan.
+
+### Límites
+
+- Los documentos que usan elementos nuevos no se abren en la versión 0.2.0.
+- De Word no se importan comentarios, gráficos, diagramas ni imágenes EMF; la aplicación avisa. Todavía no se exporta a `.docx`.
+- El primer PDF necesita Internet y los instaladores no están firmados ni notarizados.
 
 ## 0.2.0 — 2026-11-09
 
