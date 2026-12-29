@@ -94,3 +94,4 @@
 .list-sheet h2{font-size:24pt;line-height:29pt;color:#235a86;margin:0 0 .5em}.list-sheet section+section h2{margin-top:.8em}.list-sheet .page-footer{top:auto;bottom:calc(var(--margin) - 18pt - 1.2em)}.list-sheet .page-header{top:calc(var(--margin) - 12pt - 1.2em);bottom:auto}
 .list-row{display:flex;align-items:baseline;width:100%;text-align:left;padding:4px 0;gap:6px}.list-row:hover{color:#235aa2}.list-row>span:first-child{overflow-wrap:anywhere}.list-row i{flex:1;min-width:20px;border-bottom:1px dotted #888}.list-row.level-1{font-weight:bold;padding-top:11px}.list-row.level-1 i{border:0}.list-row.level-2{padding-left:1.5em}.list-row.level-3{padding-left:3.8em}
 .page-count{white-space:nowrap}
+.paper.measuring span.page-spacer{display:none}

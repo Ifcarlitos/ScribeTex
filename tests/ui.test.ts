@@ -264,6 +264,15 @@ describe('Páginas', () => {
     await page.waitForTimeout(400);
     assert.notEqual(await starts(), portrait);
     assert.deepEqual(await outside(page), []);
+    // Earlier breaks leave no trace: opening the document again gives the same pages.
+    const edited = await starts();
+    await page.waitForTimeout(700);
+    await page.reload();
+    await page.locator('.word-app:not([inert]) .page-edge').first().waitFor();
+    await page.waitForTimeout(400);
+    const sizes = (value: string) => value.split(',').map(Number), reopened = sizes(await starts());
+    assert.equal(reopened.length, sizes(edited).length);
+    reopened.forEach((size, index) => assert.ok(Math.abs(size - sizes(edited)[index]) < 1, `${reopened} ${edited}`));
   });
   test('coloca notas, títulos, tablas y saltos como en el PDF', async ({ page }) => {
     const text = (value: string) => ({ type: 'text', text: value }), paragraph = (...content: unknown[]) => ({ type: 'paragraph', content });
@@ -347,6 +356,8 @@ describe('Referencias y Word', () => {
     assert.equal(await reference.getAttribute('data-label'), '(1)');
     const ids = () => editor.locator('[data-type=block-math]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-label')));
     assert.deepEqual(await ids(), ['(1)']);
+    // ProseMirror undoes a jump to the start in the 200 ms after the dialog returns the focus.
+    await page.waitForTimeout(250);
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Control+c');
     await page.keyboard.press('Control+Home');

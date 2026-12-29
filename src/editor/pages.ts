@@ -215,11 +215,19 @@ class PageView {
     if (view.isDestroyed || view.composing) return;
     const old = key.getState(view.state)!.breaks;
     if (!options) { if (old.length) this.apply([]); this.report(null); return; }
-    const sheet = view.dom.closest('.paper')?.getBoundingClientRect();
-    if (!sheet?.width) return;
+    const paper = view.dom.closest<HTMLElement>('.paper');
+    if (!paper?.offsetWidth) return;
+    // An earlier break inside a paragraph would keep its line short, so the lines are read without it.
+    const scrolled: [Element, number][] = [];
+    const hide = old.some(item => item.kind === 'line');
+    if (hide) {
+      for (let parent = paper.parentElement; parent; parent = parent.parentElement) if (parent.scrollTop) scrolled.push([parent, parent.scrollTop]);
+      paper.classList.add('measuring');
+    }
+    const sheet = paper.getBoundingClientRect();
     // The zoom of the page also scales what the browser measures.
     const scale = sheet.width / options.width, y = (value: number) => (value - sheet.top) / scale;
-    const shifts = [...view.dom.querySelectorAll<HTMLElement>('[data-page-extra]')].map(element => ({ top: element.getBoundingClientRect().top - .5, extra: Number(element.dataset.pageExtra) }));
+    const shifts = [...view.dom.querySelectorAll<HTMLElement>('[data-page-extra]:not(span)')].map(element => ({ top: element.getBoundingClientRect().top - .5, extra: Number(element.dataset.pageExtra) }));
     /** Where something would be without page breaks. */
     const natural = (value: number) => { let result = y(value); for (const shift of shifts) { if (shift.top > value) break; result -= shift.extra; } return result; };
 
@@ -280,15 +288,17 @@ class PageView {
       boxes[Math.max(0, pages.filter(page => page.block < block || (page.block === block && page.line <= line)).length - 1)].notes.push({ number, text });
     }
 
+    if (hide) { paper.classList.remove('measuring'); for (const [element, position] of scrolled) element.scrollTop = position; }
     const same = old.length === breaks.length && breaks.every((item, index) => { const other = old[index]; return item.from === other.from && item.kind === other.kind && item.columns === other.columns && Math.abs(item.extra - other.extra) < 1; });
     let placed = same ? old : breaks;
     if (!same) this.apply(breaks);
+    const edge = paper.getBoundingClientRect().top;
     // Margins and padding combine in ways only the browser knows, so the result is measured and adjusted once.
     let corrected = 0, adjusted = false;
     const elements = [...view.dom.querySelectorAll<HTMLElement>('[data-page-extra]')];
     if (elements.length === placed.length) placed = placed.map((item, index) => {
       if (item.kind !== 'node') return item;
-      const error = y(elements[index].getBoundingClientRect().top) - boxes[index + 1].top - corrected;
+      const error = (elements[index].getBoundingClientRect().top - edge) / scale - boxes[index + 1].top - corrected;
       if (Math.abs(error) <= 1) return item;
       corrected += error; adjusted = true;
       return { ...item, size: round(item.size - error) };
