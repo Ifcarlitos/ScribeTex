@@ -257,7 +257,9 @@ class PageView {
     let top = options.margin, shift = 0;
     pages.forEach((page, index) => {
       if (index) {
-        const { leaf, index: place } = leaves[page.block], extra = round(top - page.start - shift);
+        const { leaf, index: place } = leaves[page.block];
+        // A row leaves room for its upper line, which would fall under the margin.
+        const extra = round(top - page.start - shift + (leaf.kind === 'row' && !page.line ? 2 : 0));
         shift += extra;
         if (page.line) {
           const from = lineStart(view, lines.get(page.block)![page.line], natural);
