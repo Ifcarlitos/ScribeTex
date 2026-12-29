@@ -11,7 +11,7 @@ import { fontCategory, fontPoints } from '../lib/latex';
 type Props = {
   editor: Editor; settings: DocumentSettings; onSettings: (change: Partial<DocumentSettings>) => void;
   onImage: () => void; onMath: () => void; onLink: () => void; onFind: () => void; onSave: () => void; onSaveAs: () => void; onOpen: () => void; onNew: () => void; onTemplates: () => void; onFootnote: () => void; onPanel: (panel: Panel) => void; onCitation: () => void; onWord: () => void; painting: boolean; onPainter: (format: ((editor: Editor) => boolean) | null) => void; onMessage: (message: string) => void; onPdf: () => void; onTex: () => void;
-  busy: boolean; outline: boolean; onOutline: () => void; zoom: number; onZoom: (value: number) => void;
+  busy: boolean; outline: boolean; pages: boolean; onPages: (pages: boolean) => void; onOutline: () => void; zoom: number; onZoom: (value: number) => void;
 };
 const tabs = ['Archivo', 'Inicio', 'Insertar', 'Disposición', 'Referencias', 'Vista'];
 const sizes = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48];
@@ -93,6 +93,7 @@ export function Ribbon(p: Props) {
       </>}
       {tab === 'Vista' && <>
         {group('Mostrar', btn('☷', 'Panel de navegación', p.onOutline, p.outline, false, true))}
+        {group('Hoja', <>{btn('▤', 'Páginas', () => p.onPages(true), p.pages, false, true)}{btn('▯', 'Vista continua', () => p.onPages(false), !p.pages, false, true)}</>)}
         {group('Zoom', <div className="layout-setting"><label htmlFor="ribbon-zoom">{p.zoom}%</label><input id="ribbon-zoom" aria-label="Zoom" type="range" min="50" max="200" step="10" value={p.zoom} onChange={event => p.onZoom(Number(event.target.value))}/></div>)}
         {group('Revisar', btn('123', 'Estadísticas', () => p.onPanel('statistics'), undefined, false, true))}
         {group('Documento final', btn('PDF', 'Vista previa PDF', p.onPdf, undefined, p.busy, true, 'Ctrl+P'))}
