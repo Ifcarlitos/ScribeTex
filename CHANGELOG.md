@@ -1,5 +1,17 @@
 # Historial de cambios
 
+## Sin publicar
+
+### Añadido
+
+- El editor muestra páginas separadas mientras escribes, con márgenes, encabezado, pie, número y notas al pie. Los párrafos y las tablas continúan en la página siguiente, y los títulos no quedan solos al final.
+- La portada y los índices aparecen como páginas propias; el índice muestra el número de página de cada título.
+- «Página X de Y» en la barra de estado, y «Vista continua» en la pestaña Vista.
+
+### Cambiado
+
+- Los títulos, las tablas y las ecuaciones ocupan en el editor el mismo alto que en el PDF.
+
 ## 0.3.0 — 2026-12-28
 
 ### Corregido
