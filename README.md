@@ -9,7 +9,7 @@
     <img src="https://img.shields.io/badge/status-alpha-orange.svg" alt="Versión inicial alpha" />
     <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-235aa2.svg" alt="Windows, Linux y macOS" />
   </p>
-  <p><a href="https://github.com/Ifcarlitos/ScribeTex/releases/tag/v0.2.0">Descargar</a> · <a href="docs/DEVELOPMENT.md">Desarrollo</a> · <a href="CONTRIBUTING.md">Contribuir</a> · <a href="https://github.com/Ifcarlitos/ScribeTex/issues">Comunicar un problema</a></p>
+  <p><a href="https://github.com/Ifcarlitos/ScribeTex/releases/tag/v0.3.0">Descargar</a> · <a href="docs/DEVELOPMENT.md">Desarrollo</a> · <a href="CONTRIBUTING.md">Contribuir</a> · <a href="https://github.com/Ifcarlitos/ScribeTex/issues">Comunicar un problema</a></p>
 </div>
 
 ## ¿Qué es ScribeTex?
@@ -22,17 +22,17 @@ La aplicación incluye **Tectonic**, un motor LaTeX que genera el PDF en tu equi
 
 ## Descargar e instalar
 
-Descarga **ScribeTex 0.2.0 Alpha** desde [Releases](https://github.com/Ifcarlitos/ScribeTex/releases/tag/v0.2.0) o usa los enlaces directos de esta tabla. **No necesitas iniciar sesión en GitHub.** Elige el instalador de tu sistema; los archivos «Source code» contienen el código fuente y no son instaladores.
+Descarga **ScribeTex 0.3.0 Alpha** desde [Releases](https://github.com/Ifcarlitos/ScribeTex/releases/tag/v0.3.0) o usa los enlaces directos de esta tabla. **No necesitas iniciar sesión en GitHub.** Elige el instalador de tu sistema; los archivos «Source code» contienen el código fuente y no son instaladores.
 
 | Sistema | Descarga | Instalación |
 | --- | --- | --- |
-| Windows x64 | [Descargar .exe](https://github.com/Ifcarlitos/ScribeTex/releases/download/v0.2.0/ScribeTex_0.2.0_x64-setup.exe) · ~16 MiB | Ejecutar el instalador por usuario |
-| Linux Debian/Ubuntu x64 | [Descargar .deb](https://github.com/Ifcarlitos/ScribeTex/releases/download/v0.2.0/ScribeTex_0.2.0_amd64.deb) · ~14 MiB | Abrir con el gestor de paquetes |
-| Linux x64 | [Descargar .AppImage](https://github.com/Ifcarlitos/ScribeTex/releases/download/v0.2.0/ScribeTex_0.2.0_amd64.AppImage) · ~88 MiB | Dar permiso de ejecución y abrir |
-| macOS Apple Silicon | [Descargar .dmg ARM64](https://github.com/Ifcarlitos/ScribeTex/releases/download/v0.2.0/ScribeTex_0.2.0_aarch64.dmg) · ~24 MiB | Arrastrar ScribeTex a Aplicaciones |
-| macOS Intel | [Descargar .dmg Intel](https://github.com/Ifcarlitos/ScribeTex/releases/download/v0.2.0/ScribeTex_0.2.0_x64.dmg) · ~24 MiB | Arrastrar ScribeTex a Aplicaciones |
+| Windows x64 | [Descargar .exe](https://github.com/Ifcarlitos/ScribeTex/releases/download/v0.3.0/ScribeTex_0.3.0_x64-setup.exe) · ~16 MiB | Ejecutar el instalador por usuario |
+| Linux Debian/Ubuntu x64 | [Descargar .deb](https://github.com/Ifcarlitos/ScribeTex/releases/download/v0.3.0/ScribeTex_0.3.0_amd64.deb) · ~14 MiB | Abrir con el gestor de paquetes |
+| Linux x64 | [Descargar .AppImage](https://github.com/Ifcarlitos/ScribeTex/releases/download/v0.3.0/ScribeTex_0.3.0_amd64.AppImage) · ~88 MiB | Dar permiso de ejecución y abrir |
+| macOS Apple Silicon | [Descargar .dmg ARM64](https://github.com/Ifcarlitos/ScribeTex/releases/download/v0.3.0/ScribeTex_0.3.0_aarch64.dmg) · ~24 MiB | Arrastrar ScribeTex a Aplicaciones |
+| macOS Intel | [Descargar .dmg Intel](https://github.com/Ifcarlitos/ScribeTex/releases/download/v0.3.0/ScribeTex_0.3.0_x64.dmg) · ~25 MiB | Arrastrar ScribeTex a Aplicaciones |
 
-Los tamaños son aproximados para la versión 0.2.0. Cada entrega incluye un archivo `SHA256SUMS.txt` para comprobar sus descargas.
+Los tamaños son aproximados para la versión 0.3.0. Cada entrega incluye un archivo `SHA256SUMS.txt` para comprobar sus descargas.
 
 **Primer PDF:** necesitas conexión para que Tectonic descargue automáticamente los paquetes y las fuentes que utiliza el documento. Después se reutilizan desde la caché. La primera conversión puede tardar varios minutos; los recursos nuevos pueden requerir nuevas descargas. No se incluye una caché completa para trabajar sin conexión desde el primer uso.
 
@@ -116,7 +116,7 @@ En Windows también se han probado manualmente la instalación, la generación, 
 
 La versión 0.2.0 amplía las fórmulas e incluye 33 pruebas del serializador y del editor matemático. Su prueba PDF incluye integrales, sumatorios, límites, matrices, sistemas y funciones por tramos. La [compilación de 0.2.0](https://github.com/Ifcarlitos/ScribeTex/actions/runs/42688143937) ha generado los instaladores de las cuatro variantes y superado sus pruebas PDF.
 
-La versión 0.3.0 se comprueba con 65 pruebas del serializador, los documentos y las fórmulas, 23 recorridos por la interfaz en Chromium y 5 pruebas del backend. La [compilación previa a la versión](https://github.com/Ifcarlitos/ScribeTex/actions/runs/52120075205) superó las pruebas PDF y generó los instaladores en las cuatro variantes.
+La versión 0.3.0 se comprueba con 65 pruebas del serializador, los documentos y las fórmulas, 23 recorridos por la interfaz en Chromium y 5 pruebas del backend. La [compilación de 0.3.0](https://github.com/Ifcarlitos/ScribeTex/actions/runs/52416156823) superó las pruebas PDF y generó los instaladores en las cuatro variantes.
 
 ## Colaborar
 
