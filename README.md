@@ -52,6 +52,7 @@ Los tamaños son aproximados para la versión 0.3.0. Cada entrega incluye un arc
 - Editor de matrices de hasta 5 × 5, símbolos matemáticos y previsualización en directo.
 - Modo LaTeX matemático para expresiones anidadas y edición posterior al pulsar una fórmula.
 - Fórmulas dentro del texto o en una línea aparte; atajos `Alt+=` y `Ctrl/⌘+Enter`.
+- Páginas separadas mientras escribes, con encabezado, pie, número y notas; portada e índice incluidos. También hay una vista continua.
 - Hoja A4 o Carta, orientación, márgenes, interlineado, saltos y números de página.
 - Títulos numerados, índice, notas al pie, pies de figura, encabezado y pie de página.
 - Citas y bibliografía (APA o numérica), importación BibTeX y referencias cruzadas automáticas.
@@ -72,7 +73,7 @@ Los tamaños son aproximados para la versión 0.3.0. Cada entrega incluye un arc
 
 ## Límites actuales
 
-- El editor muestra una hoja continua: los saltos de página y la composición definitivos los decide LaTeX. La vista previa PDF es la referencia del resultado final.
+- Las páginas del editor son una aproximación: los saltos y la composición definitivos los decide LaTeX. Si una tabla ocupa varias páginas, el PDF repite su fila de encabezado y el editor no. La vista previa PDF es la referencia del resultado final.
 - El modo LaTeX admite un subconjunto matemático compartido por KaTeX y la exportación con amsmath. No admite documentos completos, paquetes, macros propias ni comandos que lean archivos.
 - No se exportan tablas dentro de otras tablas; la aplicación muestra un aviso.
 - La fuente del PDF cubre los alfabetos latinos, el griego y símbolos habituales. Otros caracteres, como los emojis o el chino, aparecen como `[?]` con un aviso.

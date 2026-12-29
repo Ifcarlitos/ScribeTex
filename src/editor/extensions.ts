@@ -15,6 +15,7 @@ import Typography from '@tiptap/extension-typography';
 import { safeLink } from '../lib/latex';
 import { Indent } from './formatting';
 import { BibliographyList, createCitation, CrossRef, NumberingExtension, Theorem } from './references';
+import { Pages } from './pages';
 import { Search } from './search';
 
 const MathMetadata = Extension.create({
@@ -106,7 +107,7 @@ export function createExtensions(editMath: EditNode, editFootnote: EditNode, edi
     TableKit.configure({ table: { resizable: true } }),
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
     TextStyleKit.configure({ backgroundColor: false, lineHeight: false }),
-    Superscript, Subscript, createFootnote(editFootnote), createCitation(editCitation), CrossRef, BibliographyList, Theorem, Indent, NumberingExtension, PageBreak,
+    Superscript, Subscript, createFootnote(editFootnote), createCitation(editCitation), CrossRef, BibliographyList, Theorem, Indent, NumberingExtension, PageBreak, Pages,
     Highlight.configure({ multicolor: true }), TaskList, TaskItem.configure({ nested: true }),
     // Only the corrections of a word processor; the rest would alter formulas and codes typed as text.
     Typography.configure({ leftArrow: false, copyright: false, trademark: false, servicemark: false, registeredTrademark: false, oneHalf: false, oneQuarter: false, threeQuarters: false, plusMinus: false, notEqual: false, multiplication: false, superscriptTwo: false, superscriptThree: false }), Search, MathMetadata,

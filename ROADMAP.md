@@ -18,7 +18,7 @@ Esta lista orienta el desarrollo; no supone fechas de entrega ni compromisos de 
 - [ ] Pruebas manuales de la aplicación nativa en Linux y macOS.
 - [ ] Firma de los instaladores y notarización para macOS.
 - [x] Mejorar la correspondencia entre la hoja de edición y el PDF.
-- [ ] Mostrar los límites de página en el editor.
+- [x] Mostrar los límites de página en el editor.
 - [x] Diálogos de guardado y gestión de documentos más completos.
 - [ ] Composición visual anidada de fórmulas sin escribir LaTeX.
 - [x] Exportar proyectos LaTeX completos con sus imágenes.

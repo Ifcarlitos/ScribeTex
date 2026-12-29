@@ -125,4 +125,6 @@ La interfaz nunca envía rutas de archivo: las elige el usuario en un diálogo n
 
 El backend utiliza un directorio temporal distinto por trabajo, argumentos de proceso fijos, el modo no confiable de Tectonic y límites de tiempo/tamaño. No interpola el documento en un comando del shell. Estas medidas no equivalen a un aislamiento completo del sistema operativo.
 
+Las páginas del editor son decoraciones: `src/lib/pagination.ts` decide los cortes y `src/editor/pages.ts` mide el texto y abre los huecos, sin modificar el documento. Sus alturas dependen de los márgenes de `src/styles.css`; si cambias uno, compáralo con el PDF.
+
 Los cambios en nodos o marcas del editor deben acompañarse de soporte en el serializador o de un error explícito. No omitas contenido silenciosamente durante la exportación.

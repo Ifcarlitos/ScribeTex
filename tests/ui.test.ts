@@ -207,6 +207,102 @@ describe('Edición', () => {
   });
 });
 
+describe('Páginas', () => {
+  const long = (settings = {}, content?: unknown[]) => JSON.stringify({ version: 1, title: 'Largo', settings, content: { type: 'doc', content: content ?? Array.from({ length: 12 }, (_, i) => ({ type: 'paragraph', content: [{ type: 'text', text: `Párrafo ${i + 1}. ${'Una frase que llena la hoja con palabras normales. '.repeat(14)}` }] })) } });
+  const load = async (page: Page, document: string) => {
+    await page.evaluate(value => localStorage.setItem('scribetex-draft-v1', value), document);
+    await page.reload();
+    await page.locator('.word-app:not([inert]) .page-edge').first().waitFor();
+    await page.waitForTimeout(400);
+  };
+  /** Text that falls on the margins, the footnotes or the space between two pages. */
+  const outside = (page: Page) => page.evaluate(() => {
+    const bands = [...document.querySelectorAll('.page-edge,.page-notes')].map(element => element.getBoundingClientRect()), found: string[] = [];
+    const walker = document.createTreeWalker(document.querySelector('.tiptap')!, NodeFilter.SHOW_TEXT), range = document.createRange();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement!.closest('.katex,.page-break')) continue;
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) { const middle = (rect.top + rect.bottom) / 2; if (rect.width && bands.some(band => middle > band.top && middle < band.bottom)) found.push(node.textContent!.slice(0, 40)); }
+    }
+    return found;
+  });
+
+  test('reparte el texto en hojas sin cambiar el documento', async ({ page, editor, button, saved }) => {
+    await load(page, long({ header: 'Cabecera', footer: 'Pie' }));
+    const pages = await page.locator('.page-number').allTextContents();
+    assert.ok(pages.length >= 3);
+    assert.deepEqual(pages, pages.map((_, index) => String(index + 1)));
+    assert.equal(await page.locator('.page-header').count(), pages.length);
+    assert.deepEqual(await outside(page), []);
+    const state = await saved();
+    await page.getByText(`Página 1 de ${pages.length}`).waitFor();
+    await editor.focus();
+    await page.keyboard.press('Control+End');
+    await page.getByText(`Página ${pages.length} de ${pages.length}`).waitFor();
+    assert.equal(await saved(), state);
+    await page.getByRole('tab', { name: 'Vista' }).click();
+    await button('Vista continua').click();
+    await page.locator('.page-edge').first().waitFor({ state: 'detached' });
+    assert.equal(await page.locator('[data-page-extra]').count(), 0);
+    await page.reload();
+    await page.locator('.word-app:not([inert])').waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('.sheets').count(), 0);
+  });
+  test('mueve el texto a la hoja siguiente al escribir y al cambiar el papel', async ({ page, editor }) => {
+    await load(page, long());
+    const starts = () => page.evaluate(() => [...document.querySelectorAll('[data-page-extra]')].map(element => element.getAttribute('data-page-extra')).join());
+    const before = await starts();
+    await editor.getByText('Párrafo 1.').click({ position: { x: 5, y: 5 } });
+    for (let i = 0; i < 6; i++) await page.keyboard.press('Enter');
+    await page.waitForTimeout(400);
+    assert.notEqual(await starts(), before);
+    assert.deepEqual(await outside(page), []);
+    const portrait = await starts();
+    await page.getByRole('tab', { name: 'Disposición' }).click();
+    await page.getByLabel('Orientación').selectOption('landscape');
+    await page.waitForTimeout(400);
+    assert.notEqual(await starts(), portrait);
+    assert.deepEqual(await outside(page), []);
+  });
+  test('coloca notas, títulos, tablas y saltos como en el PDF', async ({ page }) => {
+    const text = (value: string) => ({ type: 'text', text: value }), paragraph = (...content: unknown[]) => ({ type: 'paragraph', content });
+    const row = (value: string, type = 'tableCell') => ({ type: 'tableRow', content: [{ type, content: [paragraph(text(value))] }, { type, content: [paragraph(text('dato'))] }] });
+    await load(page, long({ toc: true, cover: true }, [
+      paragraph(text('Con nota'), { type: 'footnote', attrs: { text: 'Texto de la nota' } }), { type: 'pageBreak' },
+      ...Array.from({ length: 31 }, (_, i) => paragraph(text(`Línea ${i}`))), { type: 'heading', attrs: { level: 1 }, content: [text('Título al borde')] },
+      { type: 'table', content: [row('Cabecera', 'tableHeader'), ...Array.from({ length: 45 }, (_, i) => row(`Fila ${i}`))] },
+      { type: 'pageBreak' }, paragraph(text('Final')),
+    ]));
+    assert.equal(await page.locator('.page-notes').first().innerText(), '1 Texto de la nota');
+    assert.deepEqual(await outside(page), []);
+    const starts = await page.evaluate(() => [...document.querySelectorAll('[data-page-extra]')].map(element => (element.matches('tr') ? element.nextElementSibling! : element).textContent!.slice(0, 15)));
+    assert.equal(starts[0], 'Línea 0');
+    assert.equal(starts[1], 'Título al borde');
+    assert.match(starts[2], /^Fila \d+dato/);
+    assert.equal(starts.at(-1), 'Final');
+    assert.match(await page.locator('.list-row').innerText(), /Título al borde\s+4/);
+    await page.locator('.cover-sheet').click();
+    await page.getByRole('dialog').waitFor();
+  });
+  test('cruza de una hoja a otra con las flechas', async ({ page }) => {
+    await load(page, long({}, [{ type: 'paragraph', content: [{ type: 'text', text: 'Un solo párrafo que ocupa más de una hoja. '.repeat(150) }] }]));
+    const caret = () => page.evaluate(() => getSelection()!.getRangeAt(0).getBoundingClientRect().top - document.querySelector('.tiptap')!.getBoundingClientRect().top);
+    await page.locator('span.page-spacer').first().evaluate(element => {
+      element.scrollIntoView({ block: 'center' });
+      (document.querySelector('.tiptap') as HTMLElement).focus();
+      getSelection()!.collapse(element.nextSibling, 3);
+    });
+    await page.waitForTimeout(100);
+    const below = await caret();
+    await page.keyboard.press('ArrowUp');
+    const above = await caret();
+    assert.ok(below - above > 100 && below - above < 700, `${below} ${above}`);
+    await page.keyboard.press('ArrowDown');
+    assert.ok(Math.abs(await caret() - below) < 3);
+  });
+});
+
 describe('Referencias y Word', () => {
   test('cita fuentes, crea la bibliografía y cambia de estilo', async ({ page, editor, button, type }) => {
     await type('Según ');
@@ -316,7 +412,7 @@ describe('Herramientas', () => {
     await button('Portada').click();
     await page.getByLabel('Autor o autores').fill('Ana');
     await button('Aceptar').click();
-    await page.getByText('Portada · en el PDF').waitFor();
+    await page.locator('.cover-sheet').waitFor();
     await page.getByTitle('Estadísticas del documento').click();
     await page.getByRole('row', { name: 'Tablas 1' }).waitFor();
   });
