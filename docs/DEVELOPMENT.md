@@ -99,7 +99,7 @@ Los paquetes aparecen en `src-tauri/target/release/bundle/`. Si usas `--target`,
 
 ## Publicar descargas en Releases
 
-En GitHub, abre **Actions → Publish installers → Run workflow** e introduce el ID de una ejecución correcta de **Desktop installers** sobre `main`. El flujo recupera sus cuatro artefactos, exige los cinco instaladores de la versión correspondiente y genera `SHA256SUMS.txt`. Publica una versión preliminar con descargas directas que no requieren iniciar sesión.
+En GitHub, abre **Actions → Publish installers → Run workflow** e introduce el ID de una ejecución correcta de **Desktop installers** sobre `main`. El flujo recupera sus cuatro artefactos, exige los cinco instaladores de la versión correspondiente y genera `SHA256SUMS.txt`. Las novedades se toman de la sección de esa versión en `CHANGELOG.md`; si falta, el flujo se detiene. Publica una versión preliminar con descargas directas que no requieren iniciar sesión.
 
 La etiqueta apunta al commit que generó los instaladores. El flujo rechaza compilaciones fallidas, ramas distintas de `main` y la sustitución de una release ya publicada. Si una carga se interrumpe antes de publicar, puede reanudarse sobre el borrador. Las pruebas y los instaladores deben volver a generarse al cambiar la aplicación; no se reutilizan artefactos de otra versión.
 
