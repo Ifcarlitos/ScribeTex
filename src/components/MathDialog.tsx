@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEscape } from './Dialog';
 import type { Editor } from '@tiptap/react';
 import { formulaTemplates, templateDefaults, validateMath, type FormulaValues } from '../lib/math';
 
@@ -19,6 +20,7 @@ export function MathDialog({editor,target,onClose}:{editor:Editor;target?:MathTa
   const template=formulaTemplates.find(t=>t.id===templateId)!;
   const source=mode==='latex'?code:template.build(values);
   const preview=useMemo(()=>{try{return {...validateMath(source,block),error:''};}catch(error){return {latex:'',html:'',error:error instanceof Error?error.message:String(error)};}},[source,block]);
+  useEscape(onClose);
   useEffect(()=>{const timer=setTimeout(()=>dialog.current?.querySelector<HTMLElement>('[data-first-field]')?.focus(),0);return()=>clearTimeout(timer);},[]);
   function selectTemplate(id:string){const next=formulaTemplates.find(t=>t.id===id)!;setTemplateId(id);setValues(templateDefaults(next));setMode('guided');setActiveField(next.fields[0]?.key??'m0_0');setBlock(!!next.block);setSaveError('');}
   function switchMode(next:'guided'|'latex'){
@@ -43,7 +45,6 @@ export function MathDialog({editor,target,onClose}:{editor:Editor;target?:MathTa
   const number=(key:string)=>Math.min(5,Math.max(1,Number(values[key])||2));
   const field=(key:string,label:string,auto=false)=><label key={key}>{label}<input data-first-field={auto||undefined} aria-label={label} ref={element=>{fields.current[key]=element;}} value={values[key]??''} onFocus={event=>{setActiveField(key);event.currentTarget.select();}} onChange={event=>{setValues(previous=>({...previous,[key]:event.target.value}));setSaveError('');}} maxLength={3000}/></label>;
   return <div className="modal-backdrop"><section ref={dialog} role="dialog" aria-modal="true" aria-labelledby="math-title" className="dialog math-dialog" onKeyDown={event=>{
-    if(event.key==='Escape'){event.preventDefault();onClose();}
     if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();save();}
     if(event.key==='Tab'){const nodes=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input,select,textarea,[tabindex="0"]')??[]);const first=nodes[0],last=nodes[nodes.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}
   }}>

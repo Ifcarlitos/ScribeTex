@@ -8,6 +8,10 @@
 - La portada y los índices aparecen como páginas propias; el índice muestra el número de página de cada título.
 - «Página X de Y» en la barra de estado, y «Vista continua» en la pestaña Vista.
 
+### Corregido
+
+- Escape cierra los diálogos aunque hayas hecho clic fuera de ellos.
+
 ### Cambiado
 
 - Los títulos, las tablas y las ecuaciones ocupan en el editor el mismo alto que en el PDF.

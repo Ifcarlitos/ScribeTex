@@ -207,6 +207,24 @@ describe('Edición', () => {
   });
 });
 
+describe('Diálogos', () => {
+  test('se cierran con Escape aunque el foco esté fuera', async ({ page, editor, button }) => {
+    const dialog = page.getByRole('dialog');
+    await editor.click();
+    await page.keyboard.press('Alt+=');
+    await dialog.waitFor();
+    await page.locator('.modal-backdrop').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: 'Referencias' }).click();
+    await button('Referencia cruzada').click();
+    await dialog.waitFor();
+    await page.locator('.modal-backdrop').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+  });
+});
+
 describe('Páginas', () => {
   const long = (settings = {}, content?: unknown[]) => JSON.stringify({ version: 1, title: 'Largo', settings, content: { type: 'doc', content: content ?? Array.from({ length: 12 }, (_, i) => ({ type: 'paragraph', content: [{ type: 'text', text: `Párrafo ${i + 1}. ${'Una frase que llena la hoja con palabras normales. '.repeat(14)}` }] })) } });
   const load = async (page: Page, document: string) => {
