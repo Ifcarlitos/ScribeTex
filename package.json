@@ -1,7 +1,7 @@
 {
   "name": "scribetex",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Editor visual de escritorio que genera PDF con LaTeX, sin escribir código.",
   "license": "MIT",
   "author": "Ifcarlitos",
